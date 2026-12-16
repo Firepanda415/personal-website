@@ -928,6 +928,190 @@ dialog .choices {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+#stage > .box:not(.settings) + .box,
+.pair.compare + .box {
+  margin-top: 16px;
+}
+.live,
+.detail,
+.effect-table small {
+  display: block;
+  margin-top: 5px;
+  font-size: 0.87rem;
+  line-height: 1.55;
+}
+.live,
+.reading {
+  color: var(--teal);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.detail {
+  font-weight: 400;
+  color: var(--ink);
+}
+.settings {
+  margin: 0 0 14px;
+}
+.settings summary {
+  cursor: pointer;
+  padding: 10px 16px;
+  font-weight: 650;
+  color: var(--teal);
+  font-size: 0.95rem;
+}
+.settings summary span {
+  margin-left: 16px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: normal;
+}
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+  gap: 12px;
+}
+.settings fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  min-width: 0;
+  margin: 0;
+}
+.settings legend {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.settings label:has(select, input[type='number']) {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.settings label:has(:disabled) {
+  color: var(--muted);
+}
+.settings select {
+  max-width: 155px;
+}
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.92rem;
+  color: #115e54;
+  background: #e3f3ea;
+  border-radius: 7px;
+  padding: 10px 14px;
+  font-weight: 600;
+}
+#lowhp {
+  margin-top: 10px;
+  border-left: 3px solid var(--teal);
+}
+.reading {
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+.under select {
+  max-width: 100%;
+}
+.under .cluster,
+.under label {
+  flex-wrap: wrap;
+}
+.under .readout {
+  margin-top: 14px;
+}
+.fine {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+.gearline label,
+.slot {
+  align-content: start;
+  justify-content: flex-start;
+  min-width: 0;
+}
+.slot .detail {
+  font-size: 0.83rem;
+}
+.slot .live {
+  margin-top: auto;
+}
+.knots {
+  margin-top: 12px;
+}
+.effect-table td,
+.effect-table th {
+  vertical-align: top;
+  text-align: left;
+  padding: 11px 14px;
+}
+.effect-table tr > th:first-child {
+  width: 22%;
+}
+.effect-table .live {
+  display: inline;
+}
+.effect-table .link {
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: inherit;
+}
+.effect-table small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.changed {
+  background: #edf7ee;
+  box-shadow: inset 3px 0 #5b9987;
+}
+.guide {
+  align-items: stretch;
+}
+.guide p {
+  font-size: 0.95rem;
+  line-height: 1.75;
+}
+.guide .chip {
+  font-size: 0.86rem;
+}
+.references {
+  font-size: 0.9rem;
+  padding-top: 8px;
+}
+@media (max-width: 700px) {
+  .settings summary span {
+    display: block;
+    margin: 4px 0 0;
+  }
+  .effect-table td,
+  .effect-table th {
+    padding: 8px 5px;
+  }
+  .effect-table tr > th:first-child {
+    width: 25%;
+  }
+  .effect-table .detail,
+  .effect-table .live,
+  .effect-table small {
+    font-size: 0.78rem;
+  }
+  .under .cluster,
+  .under label {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .guide .chips {
+    gap: 6px;
+  }
+}
+
 @media (max-width: 1160px) {
   .library {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1017,12 +1201,15 @@ dialog .choices {
     font-size: 0.76rem;
   }
   nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     margin: 10px 0;
     gap: 0;
   }
   nav button {
-    font-size: 0.9rem;
-    padding: 12px 10px;
+    font-size: 0.88rem;
+    padding: 9px 3px;
+    white-space: normal;
   }
   .bar {
     gap: 8px;

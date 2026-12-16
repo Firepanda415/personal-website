@@ -46,8 +46,8 @@
     );
   const tabs = () =>
     t(
-      ['加点配卡', '传奇装备', '变异与饮食', '暴击与属性', '方案对比'],
-      ['Perks', 'Gear', 'Mutations & food', 'Criticals & stats', 'Compare'],
+      ['加点配卡', '传奇装备', '变异与饮食', '暴击与属性', '方案对比', '机制说明'],
+      ['Perks', 'Gear', 'Mutations & food', 'Criticals & stats', 'Compare', 'Mechanics'],
     );
   const icons = {
     plus: 'M12 5v14M5 12h14',
@@ -163,6 +163,303 @@
     `<section class="box"><div class="boxhead"><h2>${heading}</h2>${top}</div>${body}</section>`;
   const quick = (m) =>
     `<button class="quick" data-act="tab:3"><b>${t('两枪一暴', 'Every other hit')}</b><span>${t('运气', 'LCK')} ${num(m.total[6])} / ${m.need ?? '?'}　↗</span></button>`;
+  const effects = (p, m = P.compute(p)) => PerkEffects.view(p, m, t);
+  const resultLine = (value) => (value ? `<strong class="live">${esc(value)}</strong>` : '');
+  const estimate = () =>
+    t(
+      '数值用当前总属性估算。游戏曲线的相邻点之间按直线计算，显示到小数点后两位。',
+      'Estimates use current SPECIAL and linear interpolation between game data points, rounded to two decimals.',
+    );
+  function health(p, m, v) {
+    const items = [];
+    if (m.uny)
+      items.push(
+        t('不屈不挠 ', 'Unyielding ') +
+          m.uny +
+          ' × ' +
+          m.step +
+          ' → ' +
+          t('耐力以外各 +', 'All except END +') +
+          m.gain,
+      );
+    for (const x of D.cards)
+      if (
+        p.perks[x.id] &&
+        ['Nerd Rage!', 'Serendipity', 'Born Survivor', 'Dead Man Sprinting'].includes(x.n[0])
+      )
+        items.push(text(x) + ' · ' + esc(v.perk(x, p.perks[x.id])));
+    const first = P.mods.get(p.gear[0].stars[0]);
+    if (first?.n[0] === 'Bloodied') items.push(text(first) + ' · ' + esc(v.mod(first)));
+    return items.length
+      ? `<div id="lowhp" class="readout">${items.map((x) => '<span>' + x + '</span>').join('')}</div>`
+      : '';
+  }
+  function conditions(p, m, v) {
+    const c = p.conditions;
+    const amount = (k, cn, en) => input('case:' + k, c[k], ...P.ranges[k].slice(0, 2), t(cn, en));
+    const toggle = (k, cn, en, disabled = false) =>
+      `<label><input type="checkbox" data-field="case:${k}" ${c[k] && !disabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${t(cn, en)}</label>`;
+    const group = (name, fields) => `<fieldset><legend>${name}</legend>${fields.join('')}</fieldset>`;
+
+    return `<details class="settings box" id="conditions"><summary>${t('战斗条件', 'Combat conditions')} <span>${t('猛攻', 'Onslaught')} ${v.count}/${v.maxStacks}　${t('致残部位', 'Crippled limbs')} ${c.limbs}　${t('负面效果', 'Impairments')} ${v.impaired}</span></summary>
+      <div class="pad"><p class="hint">${t('只修改当前方案。层数按本方案上限计算。生命比例和辐射量分开填写。', 'Settings apply to this build. Stack counts stop at its caps. Enter HP and rads separately.')}</p>
+      <div class="settings-grid">
+      ${group(t('角色与队伍', 'Character & team'), [
+        teamField(p),
+        ...(p.form === 2
+          ? [toggle('highGlow', '高荧光值', 'High Glow'), toggle('feral', '狂尸化', 'Feral')]
+          : []),
+        ...(p.team
+          ? [amount('teammates', '队友人数', 'Teammates'), toggle('ghoul', '有尸鬼队友', 'Ghoul teammate')]
+          : []),
+        amount('rads', '辐射量', 'Rads'),
+        amount('junk', '垃圾件数', 'Junk items'),
+        toggle('night', '夜间', 'Night'),
+        toggle('diseased', '患病', 'Diseased'),
+        toggle('alcohol', '饮酒中', 'Alcohol active'),
+        toggle('encumbered', '超重', 'Overencumbered'),
+      ])}
+      ${group(t('装备与攻击', 'Equipment & attacks'), [
+        ...(p.weapon === 'R'
+          ? [
+              select(
+                'case:gun',
+                [
+                  [0, t('不限枪种', 'Any ranged')],
+                  [1, t('小型枪械', 'Small gun')],
+                  [2, t('重型枪械', 'Heavy gun')],
+                  [3, t('弓或弩', 'Bow or crossbow')],
+                ],
+                c.gun,
+                t('类别', 'Type'),
+              ),
+              amount('projectiles', '每次弹丸数', 'Projectiles'),
+            ]
+          : []),
+        amount('apCost', '单次 AP 消耗', 'AP per attack'),
+        amount('dr', '总伤害抗性（铁拳）', 'Total DR (Iron Fist)'),
+        toggle(
+          'unarmored',
+          m.hasArmor ? '无甲（需先卸甲）' : '无甲',
+          m.hasArmor ? 'Unarmored (gear equipped)' : 'Unarmored',
+          m.hasArmor,
+        ),
+        toggle('matched', '同套护甲', 'Matching set', m.bare),
+        toggle('cloaked', '隐形', 'Cloaked'),
+      ])}
+      ${group(t('层数与命中', 'Stacks & hits'), [amount('stacks', '猛攻层数', 'Onslaught'), amount('storm', '子弹风暴层数', 'Bullet Storm'), amount('kills', '连杀层数', 'Kill streak'), amount('hits', '松肉锤命中次数', 'Tenderizer hits'), toggle('close', '近距离', 'Close range')])}
+      ${group(t('目标状态', 'Target conditions'), [amount('limbs', '致残部位数', 'Crippled limbs'), toggle('bleed', '流血', 'Bleeding'), toggle('fire', '燃烧', 'Burning'), toggle('poison', '中毒', 'Poisoned'), toggle('frost', '冰冻减速', 'Cryo slow')])}
+      </div><p class="fine">${t('试算「蛮人戈南」的无甲加成时，清空五个普通护甲部位的名称和词条，再勾选「无甲」。内衣可单独穿。「铁拳」使用游戏面板上的总伤害抗性，已包含内衬与卡片。', 'For Barbarian’s double bonus, clear the five body armor slots and check Unarmored. Underarmor can stay on. For Iron Fist, enter the total DR shown in game, including lining and perks.')}</p>
+      </div></details>`;
+  }
+  const resistNames = () =>
+    t(
+      ['物理', '能量', '火焰', '冰冻', '毒素', '辐射'],
+      ['Physical', 'Energy', 'Fire', 'Cryo', 'Poison', 'Radiation'],
+    );
+  const formatVector = (v, labels) =>
+    v
+      .map((x, i) => (x ? labels[i] + ' +' + x : ''))
+      .filter(Boolean)
+      .join(' · ');
+  const special = (v) =>
+    formatVector(
+      v,
+      letters.map((_, i) => attribute(i)),
+    );
+  const resist = (v) => formatVector(v, resistNames());
+  function underarmor(p, m) {
+    const custom = m.style && p.armor === 'A';
+    const choose = select(
+      'style',
+      [
+        ['', t('未装备', 'Unequipped')],
+        ...D.styles.map((x) => [x.id, text(x) + ' · ' + formatVector(x.stats, letters)]),
+      ],
+      p.style,
+      t('风格', 'Style'),
+    );
+    const lining = select(
+      'lining',
+      D.linings.map((x) => [x.id, text(x)]),
+      p.lining,
+      t('内衬', 'Lining'),
+    );
+    return section(
+      t('内衣与内衬', 'Underarmor'),
+      `<div class="pad under">
+    <div class="cluster">${choose}${m.style ? lining : ''}</div>
+    ${custom ? `<div class="readout"><span>${special(m.under)}</span><span>${t('内衬抗性', 'Lining resistances')} · ${resist(m.resist)}</span></div>` : ''}
+    ${m.style && !custom ? resultLine(t('穿动力装甲时，风格和内衬均不生效。', 'Power armor disables both the style and lining.')) : ''}
+    <p class="fine">${t('各类内衣共用风格与内衬。风格加属性，内衬加抗性。旧方案若已在「其他修正」中填写过内衣加成，请扣掉那部分。', 'All underarmor shares these options. Style adds SPECIAL and lining adds resistances. Remove any underarmor bonuses already entered under Other.')}</p></div>`,
+    );
+  }
+  function modLabel(id, v) {
+    const mod = P.mods.get(id);
+    return `<b>${text(mod)}</b><span class="detail">${esc(mod.d[zh ? 1 : 0])}</span>${resultLine(v.mod(mod))}`;
+  }
+  function cardEffects(p, m, b, other) {
+    const builds = [[p, effects(p, m), active]];
+    if (b) builds.push([b, effects(b, other), compare]);
+    const rows = D.cards
+      .filter((card) => builds.some(([plan]) => plan.perks[card.id]))
+      .sort((a, b) => a.g - b.g || a.a - b.a || a.n[0].localeCompare(b.n[0]));
+    if (!rows.length) return '';
+    const body = rows
+      .map((card) => {
+        const cells = builds.map(([plan, v]) => {
+          const r = plan.perks[card.id];
+          if (!r) return '–';
+          const detail = v.perk(card, r);
+          return `<b>${r}★</b> ${resultLine(detail)}<span class="detail">${esc(card.d[r - 1][zh ? 1 : 0])}</span>`;
+        });
+        const diff = b && cells[0] !== cells[1];
+        return `<tr data-perk="${card.id}"><th scope="row">${button('inspect:' + card.id, text(card), 'link')}<small>${alt(card)}</small></th>${cells.map((x, i) => `<td class="${diff && i ? 'changed' : ''}">${x}</td>`).join('')}</tr>`;
+      })
+      .join('');
+    return section(
+      t('逐卡效果', 'Perk effects') + ' · ' + rows.length,
+      `<div class="pad"><p class="hint">${estimate()} ${t('每列按该方案的战斗条件计算。只有卡面文字的项目需按说明判断是否触发。', 'Green values use each build’s settings. If only the rank text appears, its stated conditions apply.')}</p>
+    <div class="scroll compare"><table class="effect-table"><thead><tr><th>${t('卡片', 'Perk')}</th>${builds.map(([plan, , i]) => `<th>${name(plan, i)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`,
+    );
+  }
+  function mechanics(p, m, v) {
+    const article = (title, reading, content, perks) =>
+      section(
+        title,
+        `<div class="pad"><div class="reading">${reading}</div>${content.map((line) => `<p>${line}</p>`).join('')}<div class="chips">${perks
+          .map((key) => {
+            const card = D.cards.find((x) => x.n[0] === key);
+            return button(
+              'inspect:' + card.id,
+              text(card) + (p.perks[card.id] ? ' · ' + p.perks[card.id] + '★' : ''),
+              'chip',
+            );
+          })
+          .join('')}</div></div>`,
+      );
+    const c = p.conditions;
+    const limb = article(
+      t('致残与肢体伤害', 'Crippling & limb damage'),
+      t('致残部位 ', 'Crippled limbs ') + c.limbs,
+      [
+        t(
+          '用 V.A.T.S. 选中同一个部位，观察部位条。部位耐久耗尽就会致残，例如断腿会限制部分敌人的移动。治疗或部位恢复后，依赖致残的加成也会变化。',
+          'Target one body part in V.A.T.S. and watch its condition bar. Emptying the bar cripples the limb. A crippled leg can slow an enemy. Bonuses change when a limb heals.',
+        ),
+        t(
+          '二星「瘫痪」增加 50% 肢体伤害。原本扣 100 点部位耐久的一击，单算这项会扣 150 点。敌人的总生命不会因此多扣 50%。「散弹」还能把 20% 的肢体伤害传给其他部位。',
+          'Crippling adds 50% limb damage. A hit that would remove 100 limb points removes 150 with that effect alone. The enemy does not lose an extra 50% HP. Scattershot spreads 20% of limb damage to other limbs.',
+        ),
+        t(
+          '满级「完美枪手」只看目标是否致残。「折磨者」和四星「恶霸的」按部位计数。两处致残时，三者分别给远程伤害 +75%、伤害 +40%、伤害 +50%。',
+          'Easy Target checks for any cripple. Tormentor and Bully’s count limbs. With two cripples, max-rank Easy Target grants +75% ranged damage, Tormentor +40% damage and Bully’s +50% damage.',
+        ),
+      ],
+      ['Scattershot', 'Easy Target', 'Tormentor', 'Shotgun Champ'],
+    );
+    const stagger = article(
+      t('失衡与动作打断', 'Stagger & interruptions'),
+      t('失衡不增加致残部位数', 'Stagger adds no crippled limbs'),
+      [
+        t(
+          '失衡会让敌人踉跄，短暂打断动作。即使部位条还满着也能触发。敌人恢复动作后，这次打断就结束了。',
+          'Stagger briefly interrupts an action and can happen at full limb condition. The interruption ends when the enemy recovers.',
+        ),
+        t(
+          '满级「执法者」让小型枪械有 15% 几率造成失衡，「一枪敌万军」给重型枪械 12%，「向我臣服」给弓弩 10%。穿动力装甲也能用「动力冲撞」冲刺撞敌。实际效果取决于敌人的抗性和免疫。',
+          'At max rank, Enforcer grants small guns a 15% stagger chance, One Gun Army gives heavy guns 12%, and Bow Before Me gives bows and crossbows 10%. Pain Train can stagger enemies you ram in power armor. Resistance or immunity can prevent the interruption.',
+        ),
+        t(
+          '「执法者」还会增加肢体伤害。一次命中可以同时造成失衡和致残，但只看到踉跄时，先检查部位条再计算致残加成。',
+          'Enforcer also increases limb damage. A hit can do both. If an enemy stumbles, check the limb bar before counting a cripple.',
+        ),
+      ],
+      ['Enforcer', 'One Gun Army', 'Bow Before Me', 'Pain Train'],
+    );
+    const onslaught = article(
+      t('猛攻与反向猛攻', 'Onslaught & reverse Onslaught'),
+      (v.reverse ? t('反向', 'Reverse') : t('普通', 'Normal')) + ' · ' + v.count + ' / ' + v.maxStacks,
+      [
+        t(
+          '普通猛攻每次有效命中增加 1 层，每秒掉 1 层，换目标也能继续叠。「枪手大师」改为每秒回 1 层，命中消耗层数。层数上限取决于武器和卡片。',
+          'Normal Onslaught gains a stack per qualifying hit and loses one per second, even as you change targets. Gunslinger Master reverses the flow. You gain one per second and spend stacks on hits. Your weapon and perks set the cap.',
+        ),
+        t(
+          '每层给什么由来源决定。一星「狂怒」加 9 层上限，每层伤害 +5%。远程的「游击队员专家」「游击队员大师」「枪手专家」分别加 3、5、3 层上限，每层给换弹速度 +1%、近距离伤害 +5%、弱点伤害 +1%。',
+          'Furious adds 9 to the cap and 5% damage per stack. For ranged weapons, Guerrilla Expert adds 3 to the cap and 1% reload speed per stack. Guerrilla Master adds 5 and 5% close-range damage. Gunslinger Expert adds 3 and 1% weak point damage.',
+        ),
+        t(
+          '上面四项合计上限 20 层，再加「枪手大师」是反向 30 层。近战可用「狂怒」配四星「捣碎的」，上限 19 层，后者每层加 10% 伤害。',
+          'Those four sources allow 20 stacks. Gunslinger Master adds another 10 for 30 in reverse. In melee, Furious plus Pounder’s allows 19 stacks. Pounder’s adds 10% damage per stack.',
+        ),
+      ],
+      ['Guerrilla Expert', 'Guerrilla Master', 'Gunslinger Expert', 'Gunslinger Master'],
+    );
+    const impair = article(
+      t('负面效果与成交专家', 'Impairments & Deal Sealer'),
+      t('负面效果种类 ', 'Distinct impairments ') + v.impaired + ' / 5',
+      [
+        t(
+          '「成交专家」按目标当前的致残、流血、燃烧、中毒、冰冻减速计数，每种伤害 +10%。同一类只算一次。失衡不计入。',
+          'Deal Sealer grants 10% damage for each distinct impairment on the target. It counts crippling, bleeding, burning, poisoning and cryo slow once each. Stagger does not count.',
+        ),
+        t(
+          '动力装甲装上四星「火车的」后，用「动力冲撞」撞到敌人可使其流血 5 秒。三星「燃烧」「剧毒」「冻结」可施加对应的持续伤害。冰冻伤害要触发减速才计入。',
+          'With Choo-Choo’s on power armor, ramming an enemy with Pain Train inflicts bleeding for 5 seconds. Burning, Toxic and Frozen add damage over time. Cryo damage counts when it slows the enemy.',
+        ),
+        t(
+          '两条腿致残，再加燃烧和中毒，算 3 种，伤害 +30%。火熄灭后剩下 2 种，伤害 +20%。在上方「战斗条件」里可以逐项试算。',
+          'Two crippled legs plus burning and poison give three types and +30% damage. When the fire goes out, two remain for +20%. Try changing the target conditions above.',
+        ),
+      ],
+      ['Deal Sealer', 'Blood Luster', 'Wound Salter', 'Bloody Mess'],
+    );
+    const more = article(
+      t('连杀与子弹风暴', 'Kill streaks & Bullet Storm'),
+      t('连杀 ', 'Kill streak ') +
+        c.kills +
+        '/10 · ' +
+        t('子弹风暴 ', 'Bullet Storm ') +
+        v.storm +
+        '/' +
+        v.maxStorm,
+      [
+        t(
+          '你或队友刚伤害过的敌人死亡时，可获得连杀层数。上限 10 层，连续 30 秒没有新的击杀或助攻会清空。「肾上腺素」每层加 10% 伤害。',
+          'A recent hit by you or a teammate can grant a kill streak stack when the enemy dies. The cap is 10. After 30 seconds without a kill or assist, all stacks expire. Adrenaline adds 10% damage per stack.',
+        ),
+        t(
+          '「子弹风暴」每消耗 30 发弹药获得 1 层，上限 10 层。满级每层伤害 +9%。「大杀器降临」把上限提到 20 层，「子弹上膛」让换弹时保留一半层数。',
+          'Bullet Storm gains one stack for every 30 rounds spent, up to 10 stacks. At max rank each gives +9% damage. Bringing the Big Guns raises the cap to 20. Lock and Load saves half the stacks on reload.',
+        ),
+      ],
+      ['Adrenaline', 'Bullet Storm', 'Bringing the Big Guns', 'Lock and Load'],
+    );
+    const low = article(
+      t('低血量与不屈不挠', 'Low health & Unyielding'),
+      t('生命 ', 'HP ') + p.hp + '% · ' + t('不屈不挠 ', 'Unyielding ') + m.uny + ' × ' + m.step,
+      [
+        t(
+          '修改顶部的「生命 %」。生命不高于 60%、40%、20% 时，每件「不屈不挠」分别给耐力之外的属性 +1、+2、+3。五件在 20% 时共加 15 点。卡槽点数不会跟着增加。',
+          'Set HP % at the top. Each Unyielding piece grants +1, +2 or +3 to every stat except END at or below 60%, 40% or 20% HP. Five pieces give +15 at 20% HP. Perk capacity stays the same.',
+        ),
+        t(
+          '「走运」要求生命低于 30%，穿动力装甲或超重时无法闪避。「辐无敌」看辐射量，同样是 20% 生命，也可能来自受伤。请在战斗条件中另填辐射量。',
+          'Serendipity requires HP below 30%. Power armor and excess carry weight prevent evasion. Radicool checks rads. Damage alone can leave you at 20% HP, so enter radiation separately.',
+        ),
+      ],
+      ['Barbarian', 'Nerd Rage!', 'Serendipity', 'Radicool'],
+    );
+    const links = [
+      ['fallout-76-ghoul-within-release-notes', t('猛攻', 'Onslaught')],
+      ['fallout-76-c-a-m-p-revamp-release-notes', t('卡片调整', 'Perk changes')],
+      ['fallout-76-update-notes-october-21-2025', t('冰冻减速', 'Cryo slow')],
+      ['fallout-76-the-backwoods-release-notes', t('内衣与词条', 'Underarmor & mods')],
+      ['fallout-76-world-pets-release-notes', t('最新词条调整', 'Elemental mods')],
+    ];
+    return `<div class="pair guide">${limb + stagger + onslaught + impair + more + low}</div><div class="actions references">${t('官方更新说明', 'Official notes')} ${links.map(([slug, label]) => `<a href="https://fallout.bethesda.net/en-US/news/${slug}" target="_blank" rel="noreferrer">${label} ↗</a>`).join('')}</div>`;
+  }
   function normal(p, m) {
     const chosen = Array.from(P.cards.values())
       .filter((c) => p.perks[c.id])
@@ -216,7 +513,8 @@
       .join(' ')
       .toLowerCase()
       .includes(q.trim().toLowerCase());
-  function listCards(p) {
+  function listCards(p, m = P.compute(p)) {
+    const v = effects(p, m);
     const catalog = D.cards.filter(
       (c) =>
         c.g === (mode === 'legend') &&
@@ -240,13 +538,13 @@
           const note = !P.available(p, c) ? t('角色不符', 'Other form') : c.g ? '★' : 'Lv. ' + c.l;
           return `<article class="card co${c.g ? 7 : c.a} ${r ? 'picked' : ''} ${!P.available(p, c) ? 'off' : ''}" data-id="${c.id}">
     <button class="name" data-act="inspect:${c.id}"><b>${c.g ? '★' : letters[c.a]}</b><span>${text(c)}<small>${alt(c)}</small></span></button>
-    <p>${esc(desc)}</p><div class="ranks"><small class="${(!c.g && p.level < c.l) || !P.available(p, c) ? 'bad' : ''}">${note}</small>
+    <p>${esc(desc)}${resultLine(v.perk(c, r || 1))}</p><div class="ranks"><small class="${(!c.g && p.level < c.l) || !P.available(p, c) ? 'bad' : ''}">${note}</small>
     ${c.c.map((cost, i) => button('rank:' + c.id + ':' + (i + 1), i + 1 + '★' + (c.g ? '' : '<em> ' + cost + t('点', 'pt') + '</em>'), i + 1 === r ? 'on' : '', '', c.d[i][zh ? 1 : 0])).join('')}</div></article>`;
         })
         .join('') ||
       `<p class="hint">${t('没有匹配的卡片。试试清空搜索或切换类别。', 'No matches. Clear the search or try a different category.')}</p>`;
   }
-  function gearPage(p, m) {
+  function gearPage(p, m, v) {
     const head = `<div class="cluster">${select(
       'weapon',
       [
@@ -271,7 +569,7 @@
           piece,
           j,
         ) => `<div class="gearline"><label><b>${parts()[j]}</b><input value="${esc(piece.name)}" data-field="piece:${j}" maxlength="80" placeholder="${t('装备名（可选）', 'Optional name')}"></label>
- ${piece.stars.map((id, i) => button('slot:' + j + ':' + i, `<small>${'★'.repeat(i + 1)}</small>${id ? text(P.mods.get(id)) : t('＋ 选择', '＋ Add')}`, 'slot ' + (id ? 'set' : ''), '', parts()[j] + ' ' + (i + 1) + '★ ' + (id ? alt(P.mods.get(id)) : ' '))).join('')}</div>`,
+ ${piece.stars.map((id, i) => button('slot:' + j + ':' + i, `<small>${'★'.repeat(i + 1)}</small>${id ? modLabel(id, v) : t('＋ 选择', '＋ Add')}`, 'slot ' + (id ? 'set' : ''), '', parts()[j] + ' ' + (i + 1) + '★ ' + (id ? alt(P.mods.get(id)) : ' '))).join('')}</div>`,
       )
       .join('');
     return (
@@ -281,7 +579,9 @@
  ${grid}<div class="actions">${button('copyarmor', t('将躯干词条复制到四肢', 'Apply chest effects to limbs'), 'mini', 'copy')}
  ${button('cleargear', t('清空词条', 'Clear effects'), 'mini')}</div></div>`,
         head,
-      ) + summary(p, m)
+      ) +
+      underarmor(p, m) +
+      summary(p, m)
     );
   }
   function summary(p, m) {
@@ -357,8 +657,8 @@
         .join('') || t('无匹配项', 'No matches')
     );
   }
-  function boosts(p, m) {
-    const team = select(
+  const teamField = (p) =>
+    select(
       'team',
       [
         [0, t('独行', 'Solo')],
@@ -368,6 +668,8 @@
       p.team,
       t('队伍', 'Team'),
     );
+  function boosts(p, m) {
+    const team = teamField(p);
     const muts = D.mutations
       .map((a) =>
         button(
@@ -405,6 +707,8 @@
       [t('基础点数', 'Base'), m.base],
       [t('传奇卡', 'Legendary'), m.legendary],
       [t('装备', 'Gear'), m.gear],
+      [t('内衣风格', 'Underarmor'), m.under],
+      [t('条件卡', 'Conditional perks'), m.bonus],
       [t('变异', 'Mutations'), m.mutation],
       [t('饮食', 'Food'), m.food],
     ];
@@ -417,7 +721,7 @@
     const grid = `<div class="pad"><div class="scroll"><table><thead><tr><th>SPECIAL</th>${letters.map((l, i) => `<th title="${attribute(i)}">${l}</th>`).join('')}</tr></thead><tbody>
  ${body}<tr><th>${t('其他修正', 'Other')}</th>${p.extra.map((v, i) => `<td>${input('extra:' + i, v, -99, 199, '<span class="sr">' + attribute(i) + '</span>')}</td>`).join('')}</tr>
  <tr class="sum"><th>${t('总属性', 'Total')}</th>${m.total.map((v) => `<td>${num(v)}</td>`).join('')}</tr></tbody></table></div>
- <p class="hint">${t('不屈不挠提升耐力以外的属性。仅基础点数与传奇属性卡提供卡槽点数，每项上限 15。其他修正可填内衬、营地、药物及条件卡的净加成。', 'Unyielding affects all stats except END. Only base and legendary SPECIAL grant perk capacity, up to 15. Use Other for net underarmor, camp, chem and conditional perk bonuses.')}</p>
+ <p class="hint">${t('不屈不挠提升耐力以外的属性。仅基础点数与传奇属性卡提供卡槽点数，每项上限 15。其他修正可填营地、药物等尚未计入的净加成。', 'Unyielding affects all stats except END. Only base and legendary SPECIAL grant perk capacity, up to 15. Use Other for bonuses such as camp buffs and chems that are missing from this table.')}</p>
  <p class="hint">${t('这里估算七项属性和暴击门槛。特殊装备、服务器取整、非属性效果请以游戏为准。', 'Estimates cover SPECIAL and critical thresholds. Check item exceptions, rounding and other effects in game.')}</p></div>`;
     const need =
       m.need == null
@@ -450,15 +754,19 @@
  )}</div>`
     );
   }
-  function comparison(p, m) {
+  function comparison(p, m, v) {
     if (plans.length === 1)
-      return section(
-        t('方案对比', 'Compare builds'),
-        `<div class="empty"><p>${t('复制当前方案再改卡，或读取另一份本地文件。', 'Duplicate this build to try changes or open another file.')}</p>${button('clone', t('复制当前方案', 'Duplicate this build'), 'primary', 'copy')}</div>`,
+      return (
+        cardEffects(p, m) +
+        section(
+          t('方案对比', 'Compare builds'),
+          `<div class="empty"><p>${t('复制当前方案再改卡，或读取另一份本地文件。', 'Duplicate this build to try changes or open another file.')}</p>${button('clone', t('复制当前方案', 'Duplicate this build'), 'primary', 'copy')}</div>`,
+        )
       );
     if (compare === active || !plans[compare]) compare = active === 0 ? 1 : 0;
     const b = plans[compare],
       n = P.compute(b);
+    const views = [v, effects(b, n)];
     const choices = plans.map((x, i) => [i, name(x, i)]).filter(([i]) => i !== active);
     const rows = [
       [t('等级', 'Level'), p.level, b.level],
@@ -467,13 +775,40 @@
       [t('传奇卡槽', 'Legendary slots'), m.slots, n.slots],
       [t('卡片币', 'Perk coins'), m.coins, n.coins],
       [t('生命 %', 'HP %'), p.hp, b.hp],
+      [
+        t('防具', 'Armor'),
+        ...[m, n].map((v, i) =>
+          [p, b][i].armor === 'P'
+            ? t('动力装甲', 'Power armor')
+            : v.bare
+              ? t('无甲', 'Unarmored')
+              : t('普通护甲', 'Body armor'),
+        ),
+      ],
+      [
+        t('内衣风格', 'Underarmor'),
+        ...[m, n].map((x) =>
+          x.style ? text(x.style) + ' · ' + (special(x.under) || t('未生效', 'Inactive')) : '–',
+        ),
+      ],
+      [
+        t('内衬', 'Lining'),
+        ...[m, n].map((x) =>
+          x.style ? text(x.lining) + ' · ' + (resist(x.resist) || t('未生效', 'Inactive')) : '–',
+        ),
+      ],
+      [
+        t('猛攻', 'Onslaught'),
+        ...views.map((v) => v.count + '/' + v.maxStacks + (v.reverse ? t(' 反向', ' reverse') : '')),
+      ],
+      [t('致残部位', 'Crippled limbs'), p.conditions.limbs, b.conditions.limbs],
+      [t('负面效果', 'Impairments'), v.impaired, views[1].impaired],
       [t('暴击所需运气', 'Luck target'), m.need, n.need],
       [t('缺少运气', 'Luck shortfall'), m.short, n.short],
       ...letters.map((l, i) => [attribute(i), num(m.total[i]), num(n.total[i])]),
     ];
     const changes = [];
-    for (const id of new Set([...Object.keys(p.perks), ...Object.keys(b.perks)]))
-      changes.push([text(P.cards.get(id)), p.perks[id], b.perks[id]]);
+
     for (const [k, db] of [
       ['mutations', P.mutations],
       ['food', P.foods],
@@ -485,7 +820,7 @@
       piece.stars.forEach((id, k) =>
         changes.push([
           parts()[j] + ' ' + (k + 1) + '★',
-          ...[id, b.gear[j].stars[k]].map((x) => (x ? text(P.mods.get(x)) : '–')),
+          ...[id, b.gear[j].stars[k]].map((x, i) => (x ? modLabel(x, views[i]) : '–')),
         ]),
       );
     });
@@ -493,21 +828,29 @@
       `<div class="scroll"><table><thead><tr><th></th><th>${name(p, active)}</th><th>${name(b, compare)}</th></tr></thead><tbody>${list.map(([l, x, y]) => `<tr><th>${l}</th><td>${x ?? '–'}</td><td class="${x !== y ? 'hit' : ''}">${y ?? '–'}</td></tr>`).join('')}</tbody></table></div>`;
     const diff = changes.filter(([, x, y]) => x !== y);
     return `<div class="pair compare">${section(t('属性对比', 'Build stats'), table(rows), select('compare', choices, compare, t('对比', 'Compare with')))}
- ${section(t('搭配差异', 'Loadout differences'), diff.length ? table(diff) : `<p class="pad">${t('卡片、装备、变异和饮食相同。', 'Same perks, gear, mutations and food.')}</p>`)}</div>`;
+ ${section(t('装备、变异和饮食差异', 'Gear, mutation & food changes'), diff.length ? table(diff) : `<p class="pad">${t('传奇装备、变异和饮食相同。', 'Same legendary gear, mutations and food.')}</p>`)}</div>${cardEffects(p, m, b, n)}`;
   }
-  function render() {
+  function render(hpOnly = false) {
     const p = val(),
       m = P.compute(p);
     const old = ['library', 'foodList'].map((id) => $(id)?.scrollTop || 0);
-    header();
-    $('app').innerHTML = `<div class="wrap">${toolbar(p, m)}${warnings(p, m)}
+    const wasOpen = $('conditions')?.open || false;
+    if (!hpOnly) {
+      header();
+      $('app').innerHTML = `<div class="wrap">${toolbar(p, m)}<div id="stage"></div></div>`;
+    }
+    const v = effects(p, m);
+
+    $('stage').innerHTML = `${warnings(p, m)}${health(p, m, v)}
  <nav>${tabs()
    .map((x, i) => button('tab:' + i, x, i === tab ? 'current' : ''))
    .join('')}</nav>
- ${[normal, gearPage, boosts, analysis, comparison][tab](p, m)}
+ ${tab === 2 ? '' : conditions(p, m, v)}
+ ${[normal, gearPage, boosts, analysis, comparison, mechanics][tab](p, m, v)}
  <div class="endline"><span>${t('保存文件包含当前全部 ', 'Save file includes all ')}${plans.length}${t(' 套方案。刷新前请先保存。', ' builds. Save before refreshing.')}</span>
- ${button('saveone', t('仅保存本方案', 'Save current only'), 'link', 'save')}</div></div>`;
-    if (tab === 0) listCards(p);
+ ${button('saveone', t('仅保存本方案', 'Save current only'), 'link', 'save')}</div>`;
+    if ($('conditions')) $('conditions').open = wasOpen;
+    if (tab === 0) listCards(p, m);
     ['library', 'foodList'].forEach((id, i) => {
       if ($(id)) $(id).scrollTop = old[i];
     });
@@ -519,10 +862,18 @@
   }
   function inspect(id) {
     const c = P.cards.get(id);
+    const preview = (r) => {
+      const p = val(),
+        candidate = { ...p, perks: { ...p.perks, [id]: r } };
+      return resultLine(effects(candidate).perk(c, r));
+    };
+    const spec = PerkEffects.scaled[c.n[0]];
+    const points = spec ? deckData.curves[spec[1]] : null;
     popup(
       text(c),
       `<div class="pad"><p>${alt(c)}　·　${attribute(c.a)}　·　${c.g ? t('传奇卡', 'Legendary') : 'Lv. ' + c.l}</p>
- ${c.d.map((pair, r) => button('rank:' + id + ':' + (r + 1), `<b>${'★'.repeat(r + 1)}　${c.g ? [0, 50, 150, 300][r] + t(' 卡片币', ' coins') : c.c[r] + t(' 点', ' pt')}</b><span>${esc(pair[zh ? 1 : 0])}</span><small>${esc(pair[zh ? 0 : 1])}</small>`, 'option ' + (val().perks[id] === r + 1 ? 'checked' : ''))).join('')}</div>`,
+ ${c.d.map((pair, r) => button('rank:' + id + ':' + (r + 1), `<b>${'★'.repeat(r + 1)}　${c.g ? [0, 50, 150, 300][r] + t(' 卡片币', ' coins') : c.c[r] + t(' 点', ' pt')}</b><span>${esc(pair[zh ? 1 : 0])}</span>${preview(r + 1)}<small>${esc(pair[zh ? 0 : 1])}</small>`, 'option ' + (val().perks[id] === r + 1 ? 'checked' : ''))).join('')}
+ ${points ? `<p class="fine">${estimate()}</p><div class="scroll"><table class="knots"><tbody><tr><th>${attribute(spec[0])}</th>${points.map(([x]) => `<td>${x}</td>`).join('')}</tr><tr><th>${t('基础效果', 'Base effect')}</th>${points.map(([, y]) => `<td>${num(c.n[0] === 'Lead Belly' ? Math.min(y, 100) : y * (spec[5] || 1))}${spec[4] || ''}</td>`).join('')}</tr></tbody></table></div>` : ''}</div>`,
     );
   }
   function pick(j, k) {
@@ -541,7 +892,7 @@
           .map((x) =>
             button(
               'choose:' + j + ':' + k + ':' + x.id,
-              `<b>${text(x)}</b><small>${alt(x)}</small>${x.d ? '<span>' + esc(x.d[zh ? 1 : 0]) + '</span>' : ''}`,
+              `<b>${text(x)}</b><small>${alt(x)}</small><span>${esc(x.d[zh ? 1 : 0])}</span>`,
               'option ' + (x.id === p.gear[j].stars[k] ? 'checked' : ''),
             ),
           )
@@ -747,6 +1098,12 @@
   document.addEventListener('input', (e) => {
     const x = e.target,
       p = val();
+    if (x.dataset.field === 'hp' && x.validity.valid && x.value !== '') {
+      p.hp = Number(x.value);
+      dirty = true;
+      render(true);
+      return;
+    }
     if (x.id === 'search') {
       search = x.value;
       listCards(p);
@@ -779,6 +1136,7 @@
     if (!x.dataset.field) return;
     const [k, j] = x.dataset.field.split(':');
     if (['name', 'piece', 'notes'].includes(k)) {
+      if (k === 'piece' && p.conditions.unarmored) render();
       if (k === 'name' && plans.length > 1) {
         const s = document.querySelector('[data-field=plan]');
         s.options[active].text = p.name.trim() || t('方案 ', 'Build ') + (active + 1);
@@ -789,6 +1147,10 @@
       x.type === 'number'
         ? Math.min(+x.max, Math.max(+x.min, Math.trunc(Number(x.value) || 0)))
         : Number(x.value);
+    if (k === 'hp' && number === p.hp) {
+      x.value = p.hp;
+      return;
+    }
     if (k === 'plan') {
       compare = active;
       active = number;
@@ -797,6 +1159,18 @@
     else if (k === 'foodType') foodType = x.value;
     else {
       if (k === 'savvy') rank(P.savvy, number);
+      else if (k === 'case') {
+        p.conditions[j] = x.type === 'checkbox' ? Number(x.checked) : number;
+        if (j === 'unarmored' && x.checked) p.conditions.matched = 0;
+        if (j === 'teammates' && number === 0) {
+          p.conditions.ghoul = 0;
+          if (p.team === 2) p.team = 1;
+        }
+        if (j === 'ghoul' && x.checked && !p.conditions.teammates) p.conditions.teammates = 1;
+      } else if (k === 'team') {
+        p.team = number;
+        if (number === 2 && !p.conditions.teammates) p.conditions.teammates = 1;
+      } else if (k === 'style' || k === 'lining') p[k] = x.value;
       else if (k === 'armor' || k === 'weapon') {
         const discard = [];
         p.gear.forEach((g, i) => {

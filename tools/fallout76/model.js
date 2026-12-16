@@ -29,7 +29,39 @@ globalThis.Planner = (() => {
     ],
   ];
   const seven = (n) => attrs.map(() => n);
+  // Ranges describe controls in saved builds. An omitted field uses the first or the specified default value.
+  const ranges = {
+    unarmored: [0, 1],
+    matched: [0, 1],
+    diseased: [0, 1],
+    encumbered: [0, 1],
+    cloaked: [0, 1],
+    night: [0, 1],
+    alcohol: [0, 1],
+    ghoul: [0, 1],
+    highGlow: [0, 1],
+    feral: [0, 1],
+    teammates: [0, 3, 1],
+    junk: [0, 100],
+    rads: [0, 1000],
+    dr: [0, 10000],
+    apCost: [0, 999],
+    kills: [0, 10],
+    stacks: [0, 30],
+    storm: [0, 20],
+    projectiles: [1, 30],
+    hits: [0, 1000],
+    limbs: [0, 20],
+    bleed: [0, 1],
+    fire: [0, 1],
+    poison: [0, 1],
+    frost: [0, 1],
+    close: [0, 1],
+    gun: [0, 3],
+  };
+  const conditions = () => Object.fromEntries(Object.entries(ranges).map(([k, [min, , v = min]]) => [k, v]));
   const empty = () => ({
+    conditions: conditions(),
     name: '',
     level: 50,
     form: 1,
@@ -38,6 +70,8 @@ globalThis.Planner = (() => {
     auto: true,
     perks: {},
     armor: 'A',
+    style: '',
+    lining: 'Standard',
     weapon: 'R',
     gear: Array.from({ length: 6 }, () => ({ name: '', stars: ['', '', '', ''] })),
     hp: 100,
@@ -80,7 +114,17 @@ globalThis.Planner = (() => {
     );
     check(p.perks && typeof p.perks === 'object' && !Array.isArray(p.perks));
     const q = empty();
-    for (const k of Object.keys(q)) if (k !== 'perks' && k !== 'gear') q[k] = p[k];
+    for (const k of Object.keys(q))
+      if (!['perks', 'gear', 'conditions'].includes(k) && Object.hasOwn(p, k)) q[k] = p[k];
+    check(q.style === '' || data.styles.some((x) => x.id === q.style));
+    check(data.linings.some((x) => x.id === q.lining));
+    if (p.conditions !== undefined) {
+      check(p.conditions && typeof p.conditions === 'object' && !Array.isArray(p.conditions));
+      for (const [key, value] of Object.entries(p.conditions)) {
+        check(Object.hasOwn(ranges, key) && int(value, ...ranges[key]));
+        q.conditions[key] = value;
+      }
+    }
     for (const [id, rank] of Object.entries(p.perks)) {
       const c = cards.get(id);
       check(c && int(rank, 1, c.c.length));
@@ -180,6 +224,36 @@ globalThis.Planner = (() => {
     english.forEach((name, i) => {
       gear[i] = count(1, name) * 2 + (names[0][2] === name ? 3 : 0) + (i === 2 ? 0 : gain);
     });
+    const c = p.conditions;
+    const ranks = Object.fromEntries(Object.entries(p.perks).map(([id, r]) => [cards.get(id).n[0], r]));
+    const teammates = p.team ? Math.max(p.team === 2 || c.ghoul ? 1 : 0, c.teammates) : 0;
+    const hasArmor = p.armor === 'P' || p.gear.slice(1).some((g) => g.name.trim() || g.stars.some(Boolean));
+    const bare = !hasArmor && !!c.unarmored;
+    const style = data.styles.find((x) => x.id === p.style);
+    const lining = data.linings.find((x) => x.id === p.lining);
+    const under = style && p.armor !== 'P' ? style.stats : seven(0);
+    const resist = style && p.armor !== 'P' ? lining.res : Array(6).fill(0);
+    const bonus = seven(0);
+    // AbPerkRadicool (00393F7B) tests Rads with strict greater-than comparisons.
+    const radStrength = [100, 190, 280, 370, 460].filter((x) => c.rads > x).length;
+    if (ranks.Radicool) bonus[0] += radStrength;
+    if (ranks['Magnetic Personality']) bonus[3] += teammates * ranks['Magnetic Personality'];
+    if (ranks['Happy-Go-Lucky'] && c.alcohol) bonus[6] += 1 + ranks['Happy-Go-Lucky'];
+    if (c.night && ranks['Night Person']) {
+      bonus[1] += 5;
+      bonus[4] += 5;
+    }
+    if (!c.night && ranks['Solar Powered']) {
+      bonus[0] += 5;
+      bonus[2] += 5;
+    }
+    if (teammates && c.ghoul && ranks['United Ordeal'])
+      bonus.forEach((_, i) => (bonus[i] += ranks['United Ordeal']));
+    if (c.cloaked) {
+      gear[1] += count(0, 'Nocturnal') * 4;
+      gear[5] += count(0, 'Nocturnal') * 4;
+    }
+    if (names[0][2] === 'Barbarian') gear[0] += c.kills;
     const { active, boost, scale } = diet(p);
     const penalty = 1 - (p.perks[freak] || 0) * 0.25;
     for (const n of active) {
@@ -203,12 +277,25 @@ globalThis.Planner = (() => {
       }
     }
     attrs.forEach((a, i) => (food[i] = benefits[a]?.amount || 0));
-    const total = base.map((b, i) => b + legendary[i] + gear[i] + mutation[i] + food[i] + p.extra[i]);
+    const total = base.map(
+      (b, i) => b + legendary[i] + under[i] + bonus[i] + gear[i] + mutation[i] + food[i] + p.extra[i],
+    );
     const rank = p.perks[savvy] || 0;
     const need = matrix[Number(lucky)][rank][lb];
     const ok = !wrong.length && !locked.length && !over.some(Boolean) && slots <= allowed && left >= 0;
     return {
       spent,
+      style,
+      lining,
+      under,
+      resist,
+      ranks,
+      bonus,
+      teammates,
+      hasArmor,
+      bare,
+      radStrength,
+      weaponMods: names[0],
       legendary,
       gear,
       food,
@@ -229,6 +316,7 @@ globalThis.Planner = (() => {
       lb,
       lucky,
       uny,
+      step,
       gain,
       rank,
       need,
@@ -237,6 +325,7 @@ globalThis.Planner = (() => {
   }
   return {
     empty,
+    ranges,
     compute,
     encode,
     decode,
