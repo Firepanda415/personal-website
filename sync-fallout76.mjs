@@ -1,0 +1,10 @@
+import { copyFile, mkdir, access } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = process.env.FALLOUT76_DIR || fileURLToPath(new URL('../fallout76-planner/', import.meta.url));
+const dest = new URL('./tools/fallout76/', import.meta.url);
+const files = ['index.html','mark.svg','app.js','model.js','catalog.js','style.css'];
+for (const name of files) await access(resolve(root, 'web', name));
+await mkdir(dest, {recursive:true});
+for (const name of files) await copyFile(resolve(root, 'web', name), new URL(name, dest));

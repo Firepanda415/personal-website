@@ -6,7 +6,9 @@ A static site built with Node.js, with pages for biography, professional experie
 
 ## Local development
 
-The site serves three tools from separate repositories. For a local build, check out a tool next to this repository or set the corresponding environment variable. The build skips tools that are absent. An explicitly configured directory must exist.
+The site serves four tools. The [Fallout 76 Perk Planner](https://mqzh.science/fallout76/) ships from `tools/fallout76/`. To update it, run `npm run sync:fallout76` with the local `fallout76-planner` repository next to this one, or set `FALLOUT76_DIR` to its root. Test the site and commit the refreshed files with the website.
+
+For the other three tools, check out a repository next to this one or set the corresponding environment variable. The build skips tools that are absent. An explicitly configured directory must exist.
 
 | Tool | Site path | Source directory override |
 | --- | --- | --- |
@@ -39,8 +41,8 @@ npm run build
 
 Generated files are written to `dist/`. Pushes to `main` are tested and deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
-Each deployment fetches the three tool repositories. Starfield and WARDOGS also trigger this workflow when a commit is pushed to their `main` branches.
+Each deployment fetches the three external tool repositories. Starfield and WARDOGS also trigger this workflow when a commit is pushed to their `main` branches.
 
 For cross-repository publishing, create a fine-grained GitHub token restricted to `Firepanda415/personal-website`, with repository permission **Actions: Read and write**. Save it as the Actions secret `WEBSITE_PUBLISH_TOKEN` in the Starfield and WARDOGS repositories. Renew the secret when the token expires. The default `GITHUB_TOKEN` cannot trigger workflows in another repository.
 
-Run the Publish website workflow manually to pick up a Stellaris Atlas update or refresh all three tools.
+Run the Publish website workflow manually to pick up a Stellaris Atlas update or refresh the three external tools.

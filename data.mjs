@@ -578,6 +578,11 @@ export const elsewhere = [
     "description": "Plan Starfield character builds and export console commands, in English or Chinese."
   },
   {
+    "title": "Fallout 76 Perk Planner",
+    "url": "https://mqzh.science/fallout76/",
+    "description": "Choose perks and legendary gear in English or Simplified Chinese. Compare builds and save them to a local file."
+  },
+  {
     "title": "Stellaris Atlas",
     "url": "https://mqzh.science/stellaris/",
     "description": "Open a local save to compare planet sizes, orbital resources, and event rewards across a region of the galaxy."

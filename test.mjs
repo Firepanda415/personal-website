@@ -6,6 +6,15 @@ import { projects, papers } from './data.mjs';
 
 test('pages build with valid structure and links', async () => {
   const tools = await build();
+  const home = await readFile(new URL('dist/index.html', import.meta.url), 'utf8');
+  assert.ok(home.includes('href="https://mqzh.science/fallout76/"'));
+  const falloutUrl = new URL('dist/fallout76/index.html', import.meta.url);
+  const fallout = await readFile(falloutUrl, 'utf8');
+  assert.match(fallout, /Fallout 76 Perk Planner/);
+  for (const [,file] of fallout.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)) await access(new URL(file, falloutUrl));
+  const cards = await readFile(new URL('catalog.js', falloutUrl), 'utf8');
+  assert.match(cards, /Critical Savvy/);
+  assert.match(cards, /暴击领悟/);
   if (tools.stellaris) {
     const atlas = new URL('dist/stellaris/index.html', import.meta.url);
     for (const [,file] of (await readFile(atlas, 'utf8')).matchAll(/(?:src|href)="([^"]+)"/g))

@@ -1,0 +1,833 @@
+(() => {
+  'use strict';
+  const P = globalThis.Planner,
+    D = globalThis.deckData,
+    $ = (id) => document.getElementById(id);
+  let plans = [P.empty()],
+    active = 0,
+    tab = 0,
+    filter = '*',
+    mode = 'normal',
+    search = '',
+    only = false,
+    compare = 0,
+    foodQ = '',
+    foodType = '',
+    dirty = false,
+    timer;
+  let zh = !/^en/i.test(navigator.language);
+  try {
+    zh = localStorage.getItem('fo76-language') ? localStorage.getItem('fo76-language') === 'zh' : zh;
+  } catch {}
+  const langQuery = new URLSearchParams(location.search).get('lang');
+  if (['zh', 'en'].includes(langQuery)) zh = langQuery === 'zh';
+  const t = (cn, en) => (zh ? cn : en);
+  const val = () => plans[active];
+  const esc = (x) =>
+    String(x).replace(
+      /[&<>"']/g,
+      (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch],
+    );
+  const text = (x) => esc(x.n[zh ? 1 : 0]);
+  const alt = (x) => esc(x.n[zh ? 0 : 1]);
+  const name = (x, i) => esc(x.name.trim() || t('方案 ', 'Build ') + (i + 1));
+  const num = (x) => (x == null ? '—' : Number(x.toFixed(2)));
+  const signed = (n) => (n > 0 ? '+' + num(n) : num(n));
+  const letters = P.attrs;
+  const attribute = (i) =>
+    t(
+      ['力量', '感知', '耐力', '魅力', '智力', '敏捷', '运气'][i],
+      ['Strength', 'Perception', 'Endurance', 'Charisma', 'Intelligence', 'Agility', 'Luck'][i],
+    );
+  const parts = () =>
+    t(
+      ['武器', '躯干', '左臂', '右臂', '左腿', '右腿'],
+      ['Weapon', 'Chest', 'Left arm', 'Right arm', 'Left leg', 'Right leg'],
+    );
+  const tabs = () =>
+    t(
+      ['加点配卡', '传奇装备', '变异与饮食', '暴击与属性', '方案对比'],
+      ['Perks', 'Gear', 'Mutations & food', 'Criticals & stats', 'Compare'],
+    );
+  const icons = {
+    plus: 'M12 5v14M5 12h14',
+    copy: 'M9 9h11v12H9zM15 6V3H4v12h2',
+    open: 'M2 6h8l2 3h10l-3 11H2zM2 12h14',
+    save: 'M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5',
+    close: 'M6 6l12 12M18 6 6 18',
+    find: 'M17 17l5 5M18 10a8 8 0 1 0-16 0 8 8 0 1 0 16 0',
+    blank: 'M6 3h9l4 4v14H6zM14 3v5h5',
+    trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+    check: 'm4 12 5 5 11-11',
+    gear: 'm3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5',
+    S: 'M2 10v4m3-7v10m3-7v4m0-2h8m0-2v4m3-7v10m3-7v4',
+    P: 'M2 12Q12-2 22 12 12 26 2 12M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
+    E: 'M3 10C0 2 10 1 12 7c2-6 12-5 9 3l-9 11zM2 12h5l2-3 3 6 2-3h8',
+    C: 'M3 4h18v13H11l-5 4v-4H3zM8 10h.5m3.5 0h.5m3.5 0h.5',
+    I: 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm0 4h6m-3-5v-6',
+    A: 'M14 2 4 14h7l-1 8 10-13h-7z',
+    L: 'M12 12C0 7 8-1 12 4c4-5 12 3 0 8 5-12 13-4 8 0 5 4-3 12-8 0 12 5 4 13 0 8-4 5-12-3 0-8-5 12-13 4-8 0-5-4 3-12 8 0Z',
+  };
+  const icon = (key) => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg>`;
+  function button(act, label, cls = '', ico = '', title = '') {
+    return `<button type="button" class="${cls}" data-act="${act}" ${title ? 'title="' + esc(title) + '" aria-label="' + esc(title) + '"' : ''}>${ico ? icon(ico) : ''}${label}</button>`;
+  }
+  function options(items, v) {
+    return items
+      .map(([id, label]) => `<option value="${id}" ${id == v ? 'selected' : ''}>${label}</option>`)
+      .join('');
+  }
+  const select = (key, list, v, label) =>
+    `<label>${label}<select data-field="${key}">${options(list, v)}</select></label>`;
+  const input = (key, v, min, max, label) =>
+    `<label>${label}<input type="number" inputmode="numeric" min="${min}" max="${max}" value="${v}" data-field="${key}"></label>`;
+  const msg = (value) => {
+    clearTimeout(timer);
+    $('toast').textContent = value;
+    $('toast').classList.add('show');
+    timer = setTimeout(() => $('toast').classList.remove('show'), 4400);
+  };
+  const source = 'https://www.reddit.com/r/fo76/comments/1x3syln/crit_every_other_shot/';
+  function header() {
+    document.documentElement.lang = t('zh-Hans', 'en');
+    document.title = t('辐射 76 · 加点模拟器', 'Fallout 76 · Perk Planner');
+    $('top').innerHTML = `<div class="wrap bar"><img src="./mark.svg" alt=""><div class="brand">
+ <h1>${t('辐射 76', 'Fallout 76')} <span>${t('加点模拟器', 'Perk Planner')}</span></h1>
+ <small>${t('游戏版本', 'GAME')} ${D.version}　/　${t('第 27 赛季', 'SEASON 27')}</small></div>
+ <div class="tools">${button('language', t('EN', '简体中文'), 'language')}
+ ${button('open', t('读取文件', 'Load file'), 'outline', 'open')}
+ ${button('save', t('保存文件', 'Save file'), 'primary', 'save')}</div></div>`;
+    $('foot').innerHTML =
+      `<div class="wrap foot"><a href="https://mqzh.science/">↖ mqzh.science</a><span>${t('玩家自制工具 · 方案文件仅在浏览器中读取。', 'Unofficial fan tool · Build files stay in this browser.')}</span>
+ <a href="https://fallout.bethesda.net/en-US/news/fallout-76-world-pets-release-notes">${t('游戏更新说明', 'Game update')} ↗</a></div>`;
+  }
+  function toolbar(p, m) {
+    const planOptions = plans.map((s, i) => [i, name(s, i)]);
+    return `<div class="planline"><div class="cluster">
+ ${plans.length > 1 ? select('plan', planOptions, active, t('切换', 'Switch')) : ''}
+ <input class="title" maxlength="72" data-field="name" aria-label="${t('方案名称', 'Build name')}" value="${esc(p.name)}" placeholder="${t('未命名方案', 'Untitled build')}">
+ ${button('new', t('新建', 'New'), 'mini', 'plus')}${button('clone', '', 'mini', 'copy', t('复制方案', 'Duplicate build'))}
+ ${button('remove', '', 'mini', 'trash', t('删除当前方案', 'Delete build'))}</div>
+ <div class="cluster">${input('level', p.level, 1, 32767, t('等级', 'Level'))}
+ ${select(
+   'form',
+   [
+     [1, t('人类', 'Human')],
+     [2, t('尸鬼', 'Ghoul')],
+   ],
+   p.form,
+   t('角色', 'Type'),
+ )}
+ ${input('hp', p.hp, 1, 100, t('生命 %', 'HP %'))}</div></div>
+ <section class="dashboard">
+ <div class="statsline"><b>S.P.E.C.I.A.L.</b>
+ <div>${t('剩余属性点', 'Points left')} <strong class="${m.left < 0 ? 'bad' : ''}">${m.left}</strong></div>
+ <div>${t('传奇卡槽', 'Legendary slots')} <strong>${m.slots}/${m.allowed}</strong></div>
+ <div>${t('升级所需卡片币', 'Perk coins')} <strong>${m.coins}</strong></div>
+ <label><input type="checkbox" data-field="auto" ${p.auto ? 'checked' : ''}>${t('按卡自动加点', 'Auto-allocate')}</label></div>
+ <div class="attributes">${letters
+   .map(
+     (l, i) => `<article class="attr co${i} ${m.over[i] ? 'error' : ''}">
+ <button class="attname" data-act="jump:${i}"><b>${l}</b>${attribute(i)}${icon(l)}</button>
+ <div class="adjust">${button('minus:' + i, '−', '', '', t('减少', 'Decrease ') + attribute(i))}<strong>${m.base[i]}</strong>${button('plus:' + i, '+', '', '', t('增加', 'Increase ') + attribute(i))}</div>
+ <span class="meter"><i style="width:${Math.min(100, (m.spent[i] * 100) / m.capacity[i])}%"></i></span>
+ <div class="cap"><span>${t('占用', 'Used')} ${m.spent[i]}/${m.capacity[i]}</span><b>${m.legendary[i] ? '★+' + m.legendary[i] : ''}</b></div></article>`,
+   )
+   .join('')}</div></section>`;
+  }
+  function warnings(p, m) {
+    const list = [];
+    if (m.left < 0) list.push(t('基础属性点超出 ', 'Base points over budget by ') + -m.left);
+    if (m.over.some(Boolean))
+      list.push(
+        t('卡槽点数不足 · ', 'Perk cost exceeds capacity · ') +
+          m.over.map((v, i) => (v ? letters[i] : '')).join(''),
+      );
+    if (m.slots > m.allowed)
+      list.push(
+        t('传奇卡槽不足。可在传奇卡页设置账号已解锁的槽数。', 'Check account slots in Legendary perks.'),
+      );
+    if (m.locked.length)
+      list.push(
+        t('等级不足 · ', 'Level too low · ') + m.locked.map((id) => text(P.cards.get(id))).join(', '),
+      );
+    if (m.wrong.length)
+      list.push(
+        t('角色类型不符 · ', 'Incompatible · ') + m.wrong.map((id) => text(P.cards.get(id))).join(', '),
+      );
+    return list.length
+      ? `<aside class="alert" role="status">${list.join(' / ')}<small>${t('预览仍包含这些卡的效果。', 'Preview includes these perks.')}</small></aside>`
+      : '';
+  }
+  const section = (heading, body, top = '') =>
+    `<section class="box"><div class="boxhead"><h2>${heading}</h2>${top}</div>${body}</section>`;
+  const quick = (m) =>
+    `<button class="quick" data-act="tab:3"><b>${t('两枪一暴', 'Every other hit')}</b><span>${t('运气', 'LCK')} ${num(m.total[6])} / ${m.need ?? '?'}　↗</span></button>`;
+  function normal(p, m) {
+    const chosen = Array.from(P.cards.values())
+      .filter((c) => p.perks[c.id])
+      .sort((a, b) => a.a - b.a);
+    const selected = [...letters, '★']
+      .map((l, i) => {
+        const cells = chosen.filter((c) => (i === 7 ? c.g : !c.g && c.a === i));
+        if (!cells.length) return '';
+        return `<div class="chosen co${i}"><h3>${i === 7 ? t('传奇', 'Legendary') : attribute(i)}<small>${i === 7 ? m.slots + '/' + m.allowed : m.spent[i] + '/' + m.capacity[i]}</small></h3>
+   ${cells
+     .map(
+       (c) => `<div class="row ${!P.available(p, c) || (!c.g && c.l > p.level) ? 'error' : ''}">
+   ${button('inspect:' + c.id, text(c), 'pickname', '', '' + c.d[p.perks[c.id] - 1][zh ? 1 : 0])}
+   ${button('lower:' + c.id, '−', 'tiny', '', t('降级', 'Rank down'))}<b>${p.perks[c.id]}</b>${button('higher:' + c.id, '+', 'tiny', '', t('升级', 'Rank up'))}
+   ${button('drop:' + c.id, '', 'tiny', 'close', t('移除', 'Remove'))}</div>`,
+     )
+     .join('')}</div>`;
+      })
+      .join('');
+    return `<div class="split"><div class="box lib">
+ <div class="boxhead"> <div class="modes">${['normal', 'legend'].map((v, i) => button('mode:' + v, i ? t('传奇卡', 'Legendary') : t('普通卡', 'Perks'), v === mode ? 'on' : '')).join('')}</div>
+ <div class="find">${icon('find')}<input id="search" type="search" value="${esc(search)}" placeholder="${t('中英文搜索卡名、效果', 'Find perks or effects in either language')}" aria-label="${t('搜索卡片', 'Search perks')}"></div></div>
+ <div class="filters">${
+   mode === 'normal'
+     ? ['*', ...letters]
+         .map((l, i) =>
+           button(
+             'filter:' + l,
+             i ? l : t('全部', 'All'),
+             'filter ' + (l === filter ? 'active ' : '') + 'co' + (i - 1),
+           ),
+         )
+         .join('')
+     : select(
+         'slots',
+         Array.from({ length: 7 }, (_, i) => [i, i || t('按等级', 'By level')]),
+         p.slots,
+         t('账号已解锁卡槽', 'Account slots'),
+       )
+ }
+ <label><input type="checkbox" data-field="only" ${only ? 'checked' : ''}>${t('仅看可用', 'Available only')}</label><small id="count"></small></div>
+ <div class="library" id="library"></div></div>
+ <div class="side">${quick(m)}
+ ${section(t('已装备', 'Equipped') + ' <small>' + chosen.length + '</small>', selected || `<div class="empty">${icon('gear')}<strong>${t('还没有装备卡片', 'No perks equipped')}</strong><p>${t('点卡片上的等级即可装备。再点同一级可移除。', 'Pick a rank on any card. Select it again to remove the perk.')}</p></div>`, chosen.length ? button('clear', t('清空卡片', 'Clear perks'), 'link') : '')}
+ <textarea maxlength="3000" data-field="notes" aria-label="${t('方案笔记', 'Notes')}" placeholder="${t('写下方案笔记…', 'Build notes…')}">${esc(p.notes)}</textarea>
+ </div></div>`;
+  }
+  const matches = (x, q) =>
+    x.n
+      .concat((x.d || []).flat())
+      .join(' ')
+      .toLowerCase()
+      .includes(q.trim().toLowerCase());
+  function listCards(p) {
+    const catalog = D.cards.filter(
+      (c) =>
+        c.g === (mode === 'legend') &&
+        (c.g || filter === '*' || filter === letters[c.a]) &&
+        (!only || (P.available(p, c) && (c.g || c.l <= p.level))) &&
+        matches(c, search),
+    );
+    catalog.sort(
+      (a, b) =>
+        Number(!P.available(p, a)) - Number(!P.available(p, b)) ||
+        a.a - b.a ||
+        a.l - b.l ||
+        a.n[0].localeCompare(b.n[0]),
+    );
+    $('count').textContent = catalog.length + t(' 张', ' cards');
+    $('library').innerHTML =
+      catalog
+        .map((c) => {
+          const r = p.perks[c.id] || 0;
+          const desc = c.d[Math.max(0, r - 1)][zh ? 1 : 0];
+          const note = !P.available(p, c) ? t('角色不符', 'Other form') : c.g ? '★' : 'Lv. ' + c.l;
+          return `<article class="card co${c.g ? 7 : c.a} ${r ? 'picked' : ''} ${!P.available(p, c) ? 'off' : ''}" data-id="${c.id}">
+    <button class="name" data-act="inspect:${c.id}"><b>${c.g ? '★' : letters[c.a]}</b><span>${text(c)}<small>${alt(c)}</small></span></button>
+    <p>${esc(desc)}</p><div class="ranks"><small class="${(!c.g && p.level < c.l) || !P.available(p, c) ? 'bad' : ''}">${note}</small>
+    ${c.c.map((cost, i) => button('rank:' + c.id + ':' + (i + 1), i + 1 + '★' + (c.g ? '' : '<em> ' + cost + t('点', 'pt') + '</em>'), i + 1 === r ? 'on' : '', '', c.d[i][zh ? 1 : 0])).join('')}</div></article>`;
+        })
+        .join('') ||
+      `<p class="hint">${t('没有匹配的卡片。试试清空搜索或切换类别。', 'No matches. Clear the search or try a different category.')}</p>`;
+  }
+  function gearPage(p, m) {
+    const head = `<div class="cluster">${select(
+      'weapon',
+      [
+        ['R', t('远程', 'Ranged')],
+        ['M', t('近战', 'Melee')],
+      ],
+      p.weapon,
+      t('武器', 'Weapon'),
+    )}
+ ${select(
+   'armor',
+   [
+     ['A', t('普通护甲', 'Body armor')],
+     ['P', t('动力装甲', 'Power armor')],
+   ],
+   p.armor,
+   t('防具', 'Armor'),
+ )}</div>`;
+    const grid = p.gear
+      .map(
+        (
+          piece,
+          j,
+        ) => `<div class="gearline"><label><b>${parts()[j]}</b><input value="${esc(piece.name)}" data-field="piece:${j}" maxlength="80" placeholder="${t('装备名（可选）', 'Optional name')}"></label>
+ ${piece.stars.map((id, i) => button('slot:' + j + ':' + i, `<small>${'★'.repeat(i + 1)}</small>${id ? text(P.mods.get(id)) : t('＋ 选择', '＋ Add')}`, 'slot ' + (id ? 'set' : ''), '', parts()[j] + ' ' + (i + 1) + '★ ' + (id ? alt(P.mods.get(id)) : ' '))).join('')}</div>`,
+      )
+      .join('');
+    return (
+      section(
+        t('装备与词条', 'Legendary gear'),
+        `<div class="pad"><p class="hint">${t('点星级选词条。可直接规划第四星，实际安装需要三星底材。按大类筛选，具体装备限制请在游戏内确认。', 'Select a slot to plan an effect. A fourth star requires a three-star item in game. Check item-specific restrictions in game.')}</p>
+ ${grid}<div class="actions">${button('copyarmor', t('将躯干词条复制到四肢', 'Apply chest effects to limbs'), 'mini', 'copy')}
+ ${button('cleargear', t('清空词条', 'Clear effects'), 'mini')}</div></div>`,
+        head,
+      ) + summary(p, m)
+    );
+  }
+  function summary(p, m) {
+    return `<div class="summary">${[
+      [t('不屈不挠', 'Unyielding'), m.uny + ' × ' + (m.uny ? num(m.gain / m.uny) : 0)],
+      [t('幸运一击', 'Lucky Hit'), m.lucky ? '✓' : '–'],
+      [t('超越极限', 'Limit-Breaking'), m.lb + ' / 5'],
+      [t('暴击领悟', 'Critical Savvy'), m.rank + ' / 3'],
+    ]
+      .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`)
+      .join('')}${quick(m)}</div>`;
+  }
+  const mutationHelp = {
+    'Adrenal Reaction': ['连杀时增加伤害，降低生命上限', 'More damage on a kill streak, lower max HP'],
+    'Bird Bones': ['敏捷 +4，力量 −4，坠落更慢', 'AGI +4, STR −4, slower falls'],
+    Carnivore: ['肉类食物增益翻倍', 'Double meat bonuses'],
+    Herbivore: ['植物食物增益翻倍', 'Double plant bonuses'],
+    Chameleon: ['无甲静止时可隐身', 'Invisibility while still and unarmored'],
+    'Eagle Eyes': ['感知 +4，力量 −4，增加暴击伤害', 'PER +4, STR −4, higher critical damage'],
+    'Egg Head': ['智力 +6，力量与耐力 −3', 'INT +6, STR and END −3'],
+    'Electrically Charged': ['遭近战攻击时有几率放电', 'Chance to shock melee attackers'],
+    Empath: ['降低队友所受伤害，自身承伤增加', 'Less damage to teammates, more to you'],
+    Grounded: ['能量抗性提升，能量伤害降低', 'Energy resistance up, energy damage down'],
+    'Healing Factor': ['脱战回血加快，药物效果减弱', 'Faster healing out of combat, weaker chems'],
+    'Herd Mentality': ['组队全属性 +2，独行 −2', 'All stats +2 on a team, −2 solo'],
+    Marsupial: ['跳得更高，负重 +20，智力 −4', 'Higher jumps, carry +20, INT −4'],
+    'Plague Walker': ['疾病使周围敌人中毒', 'Diseases create a poison aura'],
+    'Scaly Skin': ['增强防护，降低行动点上限', 'More protection, lower max AP'],
+    'Speed Demon': ['提高移动与换弹速度', 'Faster movement and reloads'],
+    Talons: ['空手攻击增强，敏捷 −4', 'Stronger unarmed attacks, AGI −4'],
+    'Twisted Muscles': ['提高近战伤害，降低射击精度', 'Higher melee damage, lower accuracy'],
+    'Unstable Isotope': ['遭近战攻击时可能释放辐射', 'May irradiate melee attackers'],
+  };
+  const fxName = (k) =>
+    letters.includes(k)
+      ? attribute(letters.indexOf(k))
+      : {
+          hp: t('生命', 'HP'),
+          ap: t('行动点', 'AP'),
+          regen: t('行动点恢复', 'AP regen'),
+          carry: t('负重', 'Carry'),
+          crit: t('暴击伤害', 'Crit damage'),
+          xp: t('经验', 'XP'),
+          rad: t('辐射抗性', 'Rad resist'),
+          dr: t('伤害抗性', 'Damage resist'),
+          energy: t('能量抗性', 'Energy resist'),
+          poison: t('毒抗', 'Poison resist'),
+          disease: t('疾病抗性', 'Disease resist'),
+        }[k];
+  const benefit = (k, v) =>
+    fxName(k) + ' +' + num(v) + (['crit', 'xp', 'disease', 'regen'].includes(k) ? '%' : '');
+  function foodList(p, m) {
+    const { scale } = P.diet(p);
+    const items = D.food
+      .filter((x) => matches(x, foodQ) && (!foodType || foodType in x.fx))
+      .sort(
+        (a, b) =>
+          Number(p.food.includes(b.id)) - Number(p.food.includes(a.id)) || a.n[0].localeCompare(b.n[0]),
+      );
+    return (
+      items
+        .map((f) => {
+          const checked = p.food.includes(f.id);
+          const factor = scale(f.k);
+          return `<button data-act="food:${f.id}" class="option ${checked ? 'checked' : ''}"><b>${checked ? '✓ ' : '＋ '}${text(f)}</b><small>${alt(f)}</small>
+    <span>${Object.entries(f.fx)
+      .map(
+        ([k, [v, d]]) =>
+          `<span class="${checked && m.benefits[k]?.id !== f.id ? 'strike' : ''}">${benefit(k, v * factor)} · ${d}${t('分钟', 'm')}</span>`,
+      )
+      .join(' / ')}</span></button>`;
+        })
+        .join('') || t('无匹配项', 'No matches')
+    );
+  }
+  function boosts(p, m) {
+    const team = select(
+      'team',
+      [
+        [0, t('独行', 'Solo')],
+        [1, t('已组队', 'On a team')],
+        [2, t('有变异队友', 'With mutated teammate')],
+      ],
+      p.team,
+      t('队伍', 'Team'),
+    );
+    const muts = D.mutations
+      .map((a) =>
+        button(
+          'mutation:' + a.id,
+          `<b>${p.mutations.includes(a.id) ? '✓ ' : '＋ '}${text(a)}</b><small>${alt(a)}</small><span>${t(...mutationHelp[a.n[0]])}</span>`,
+          'option ' + (p.mutations.includes(a.id) ? 'checked' : ''),
+        ),
+      )
+      .join('');
+    const activeFood = p.food
+      .map((id) => button('food:' + id, text(P.foods.get(id)) + ' ×', 'chip'))
+      .join('');
+    const benefits = Object.entries(m.benefits)
+      .map(([k, v]) => benefit(k, v.amount))
+      .join(' · ');
+    return `<div class="pair">${section(
+      t('变异', 'Mutations') + ' <small>' + p.mutations.length + '</small>',
+      `<div class="pad">
+ <p class="hint">${t('说明列出基础效果。属性表会计入「经典怪人」「多多益善」和组队状态。', 'Base effects below. The stat table includes Class Freak, Strange in Numbers and team status.')}</p>
+ <div class="choices">${muts}</div></div>`,
+      team,
+    )}
+ ${section(
+   t('食物和饮料', 'Food & drinks') + ' <small>' + p.food.length + '</small>',
+   `<div class="pad"><p class="hint">${t('按食物类别估算持续加成。同类效果取最后选中的一项，划线表示未计入。特殊叠加和杂志加成可在属性页手动修正。', 'Estimates use food categories. Last selected bonus per effect wins. Crossed-out values are excluded. Adjust for magazines or exceptions on the stats tab.')}</p>
+ <div class="chips">${activeFood}</div><b class="buffs">${benefits}</b>
+ <div class="filters"><input id="foodQ" type="search" placeholder="${t('中英文搜索食物', 'Search food')}" value="${esc(foodQ)}" aria-label="${t('搜索食物', 'Find food')}">
+ ${select('foodType', [['', t('所有效果', 'All effects')], ...[...letters, 'xp', 'crit', 'hp', 'ap', 'regen', 'carry', 'rad', 'dr', 'energy', 'disease', 'poison'].map((k) => [k, fxName(k)])], foodType, '')}</div>
+ <div class="choices" id="foodList">${foodList(p, m)}</div></div>`,
+   button('clearfood', t('清空', 'Clear'), 'link'),
+ )}</div>`;
+  }
+  function analysis(p, m) {
+    const lines = [
+      [t('基础点数', 'Base'), m.base],
+      [t('传奇卡', 'Legendary'), m.legendary],
+      [t('装备', 'Gear'), m.gear],
+      [t('变异', 'Mutations'), m.mutation],
+      [t('饮食', 'Food'), m.food],
+    ];
+    const body = lines
+      .map(
+        ([label, row], r) =>
+          `<tr><th>${label}</th>${row.map((x) => `<td>${x ? (r ? signed(x) : x) : '·'}</td>`).join('')}</tr>`,
+      )
+      .join('');
+    const grid = `<div class="pad"><div class="scroll"><table><thead><tr><th>SPECIAL</th>${letters.map((l, i) => `<th title="${attribute(i)}">${l}</th>`).join('')}</tr></thead><tbody>
+ ${body}<tr><th>${t('其他修正', 'Other')}</th>${p.extra.map((v, i) => `<td>${input('extra:' + i, v, -99, 199, '<span class="sr">' + attribute(i) + '</span>')}</td>`).join('')}</tr>
+ <tr class="sum"><th>${t('总属性', 'Total')}</th>${m.total.map((v) => `<td>${num(v)}</td>`).join('')}</tr></tbody></table></div>
+ <p class="hint">${t('不屈不挠提升耐力以外的属性。仅基础点数与传奇属性卡提供卡槽点数，每项上限 15。其他修正可填内衬、营地、药物及条件卡的净加成。', 'Unyielding affects all stats except END. Only base and legendary SPECIAL grant perk capacity, up to 15. Use Other for net underarmor, camp, chem and conditional perk bonuses.')}</p>
+ <p class="hint">${t('这里估算七项属性和暴击门槛。特殊装备、服务器取整、非属性效果请以游戏为准。', 'Estimates cover SPECIAL and critical thresholds. Check item exceptions, rounding and other effects in game.')}</p></div>`;
+    const need =
+      m.need == null
+        ? t('暂无实测值', 'No data')
+        : m.short
+          ? t('还差 ', 'Need ') + num(m.short) + t(' 点运气', ' more Luck')
+          : t('达到门槛', 'Target reached');
+    const control = select(
+      'savvy',
+      [0, 1, 2, 3].map((x) => [x, x === 0 ? t('未装备', 'Off') : x + '★']),
+      m.rank,
+      t('暴击领悟', 'Critical Savvy'),
+    );
+    const table = P.matrix[Number(m.lucky)]
+      .map(
+        (row, r) =>
+          `<tr><th>${r}</th>${row.map((v, j) => `<td class="${r === m.rank && j === m.lb ? 'now' : v != null && v <= m.total[6] ? 'hit' : ''}">${v ?? '·'}</td>`).join('')}</tr>`,
+      )
+      .join('');
+    return (
+      summary(p, m) +
+      `<div class="pair stats">${section(t('属性明细', 'SPECIAL breakdown'), grid)}
+ ${section(
+   t('两枪一暴 · 所需运气', 'Luck for every other hit'),
+   `<div class="pad"><div class="actions">${control}</div><div class="result"><strong>${num(m.total[6])} / ${m.need ?? '?'}</strong>${need}</div>
+ <p class="hint">${t('行是暴击领悟等级，列是超越极限件数。点号表示缺少实测值。', 'Rows show Critical Savvy ranks. Columns show Limit-Breaking pieces. Dots indicate missing data.')}</p>
+ <div class="scroll"><table><thead><tr><th>★</th>${[0, 1, 2, 3, 4, 5].map((v) => `<th>${v}</th>`).join('')}</tr></thead><tbody>${table}</tbody></table></div>
+ <p class="hint">${t('按连续命中计算。黄色为当前组合，绿色为已达到的门槛。', 'Assumes consecutive hits. Gold marks your combination and green marks reachable targets.')} <a href="${source}" target="_blank" rel="noreferrer">${t('社区实测表', 'Community tests')} ↗</a></p></div>`,
+   button('togglelucky', (m.lucky ? '✓ ' : '＋ ') + t('幸运一击', 'Lucky Hit'), 'mini'),
+ )}</div>`
+    );
+  }
+  function comparison(p, m) {
+    if (plans.length === 1)
+      return section(
+        t('方案对比', 'Compare builds'),
+        `<div class="empty"><p>${t('复制当前方案再改卡，或读取另一份本地文件。', 'Duplicate this build to try changes or open another file.')}</p>${button('clone', t('复制当前方案', 'Duplicate this build'), 'primary', 'copy')}</div>`,
+      );
+    if (compare === active || !plans[compare]) compare = active === 0 ? 1 : 0;
+    const b = plans[compare],
+      n = P.compute(b);
+    const choices = plans.map((x, i) => [i, name(x, i)]).filter(([i]) => i !== active);
+    const rows = [
+      [t('等级', 'Level'), p.level, b.level],
+      [t('角色', 'Form'), ...[p, b].map((x) => (x.form === 1 ? t('人类', 'Human') : t('尸鬼', 'Ghoul')))],
+      [t('剩余点数', 'Remaining'), m.left, n.left],
+      [t('传奇卡槽', 'Legendary slots'), m.slots, n.slots],
+      [t('卡片币', 'Perk coins'), m.coins, n.coins],
+      [t('生命 %', 'HP %'), p.hp, b.hp],
+      [t('暴击所需运气', 'Luck target'), m.need, n.need],
+      [t('缺少运气', 'Luck shortfall'), m.short, n.short],
+      ...letters.map((l, i) => [attribute(i), num(m.total[i]), num(n.total[i])]),
+    ];
+    const changes = [];
+    for (const id of new Set([...Object.keys(p.perks), ...Object.keys(b.perks)]))
+      changes.push([text(P.cards.get(id)), p.perks[id], b.perks[id]]);
+    for (const [k, db] of [
+      ['mutations', P.mutations],
+      ['food', P.foods],
+    ])
+      for (const id of new Set([...p[k], ...b[k]]))
+        changes.push([text(db.get(id)), p[k].includes(id) ? '✓' : '–', b[k].includes(id) ? '✓' : '–']);
+    p.gear.forEach((piece, j) => {
+      changes.push([parts()[j], esc(piece.name), esc(b.gear[j].name)]);
+      piece.stars.forEach((id, k) =>
+        changes.push([
+          parts()[j] + ' ' + (k + 1) + '★',
+          ...[id, b.gear[j].stars[k]].map((x) => (x ? text(P.mods.get(x)) : '–')),
+        ]),
+      );
+    });
+    const table = (list) =>
+      `<div class="scroll"><table><thead><tr><th></th><th>${name(p, active)}</th><th>${name(b, compare)}</th></tr></thead><tbody>${list.map(([l, x, y]) => `<tr><th>${l}</th><td>${x ?? '–'}</td><td class="${x !== y ? 'hit' : ''}">${y ?? '–'}</td></tr>`).join('')}</tbody></table></div>`;
+    const diff = changes.filter(([, x, y]) => x !== y);
+    return `<div class="pair compare">${section(t('属性对比', 'Build stats'), table(rows), select('compare', choices, compare, t('对比', 'Compare with')))}
+ ${section(t('搭配差异', 'Loadout differences'), diff.length ? table(diff) : `<p class="pad">${t('卡片、装备、变异和饮食相同。', 'Same perks, gear, mutations and food.')}</p>`)}</div>`;
+  }
+  function render() {
+    const p = val(),
+      m = P.compute(p);
+    const old = ['library', 'foodList'].map((id) => $(id)?.scrollTop || 0);
+    header();
+    $('app').innerHTML = `<div class="wrap">${toolbar(p, m)}${warnings(p, m)}
+ <nav>${tabs()
+   .map((x, i) => button('tab:' + i, x, i === tab ? 'current' : ''))
+   .join('')}</nav>
+ ${[normal, gearPage, boosts, analysis, comparison][tab](p, m)}
+ <div class="endline"><span>${t('保存文件包含当前全部 ', 'Save file includes all ')}${plans.length}${t(' 套方案。刷新前请先保存。', ' builds. Save before refreshing.')}</span>
+ ${button('saveone', t('仅保存本方案', 'Save current only'), 'link', 'save')}</div></div>`;
+    if (tab === 0) listCards(p);
+    ['library', 'foodList'].forEach((id, i) => {
+      if ($(id)) $(id).scrollTop = old[i];
+    });
+  }
+  function popup(title, content) {
+    const dialog = $('picker');
+    dialog.innerHTML = `<div class="boxhead"><h2>${title}</h2>${button('cancel', '', 'mini', 'close', t('关闭', 'Close'))}</div>${content}`;
+    dialog.showModal();
+  }
+  function inspect(id) {
+    const c = P.cards.get(id);
+    popup(
+      text(c),
+      `<div class="pad"><p>${alt(c)}　·　${attribute(c.a)}　·　${c.g ? t('传奇卡', 'Legendary') : 'Lv. ' + c.l}</p>
+ ${c.d.map((pair, r) => button('rank:' + id + ':' + (r + 1), `<b>${'★'.repeat(r + 1)}　${c.g ? [0, 50, 150, 300][r] + t(' 卡片币', ' coins') : c.c[r] + t(' 点', ' pt')}</b><span>${esc(pair[zh ? 1 : 0])}</span><small>${esc(pair[zh ? 0 : 1])}</small>`, 'option ' + (val().perks[id] === r + 1 ? 'checked' : ''))).join('')}</div>`,
+    );
+  }
+  function pick(j, k) {
+    const p = val();
+    popup(
+      parts()[j] + ' · ' + '★'.repeat(+k + 1),
+      `<div class="pad"><div class="filters"><input type="search" autofocus id="modQ" placeholder="${t('中英文搜索词条', 'Search effects')}" aria-label="${t('搜索词条', 'Find effect')}">${button('choose:' + j + ':' + k + ':', t('清除', 'Clear'), 'mini')}</div><div class="choices" id="effects"></div></div>`,
+    );
+    const items = D.mods
+      .filter((x) => x.k.includes(P.group(p, +j)) && x.t === +k + 1)
+      .sort((a, b) => a.n[0].localeCompare(b.n[0]));
+    const refresh = () => {
+      $('effects').innerHTML =
+        items
+          .filter((x) => matches(x, $('modQ').value))
+          .map((x) =>
+            button(
+              'choose:' + j + ':' + k + ':' + x.id,
+              `<b>${text(x)}</b><small>${alt(x)}</small>${x.d ? '<span>' + esc(x.d[zh ? 1 : 0]) + '</span>' : ''}`,
+              'option ' + (x.id === p.gear[j].stars[k] ? 'checked' : ''),
+            ),
+          )
+          .join('') || t('无匹配项', 'No matches');
+    };
+    $('modQ').oninput = refresh;
+    refresh();
+  }
+  function download(single) {
+    const p = val();
+    const blob = new Blob([P.encode(single ? [p] : plans, single ? 0 : active)], {
+      type: 'application/json',
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    const stem = single || plans.length === 1 ? p.name.trim() || 'build' : 'builds';
+    a.download = 'fallout76-' + stem.replace(/[^\p{L}\p{N}_-]/gu, '_') + '.json';
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 15000);
+    if (!single || plans.length === 1) dirty = false;
+    msg(t('已请求下载，请在浏览器中确认文件。', 'Download requested. Check your browser for the file.'));
+  }
+  async function load() {
+    const files = Array.from($('files').files);
+    $('files').value = '';
+    if (!files.length) return;
+    try {
+      if (files.length > 50 || files.some((f) => f.size > 3000000)) throw Error();
+      const batch = [];
+      let idx = 0,
+        other = false;
+      for (const file of files) {
+        const data = P.decode(await file.text());
+        if (!batch.length) idx = data.active;
+        other ||= data.game !== D.version;
+        batch.push(...data.plans);
+        if (batch.length > 50) throw Error();
+      }
+      const fresh = plans.length === 1 && JSON.stringify(plans[0]) === JSON.stringify(P.empty());
+      if (batch.length + (fresh ? 0 : plans.length) > 50)
+        return msg(t('最多同时打开 50 套方案。', 'Open up to 50 builds at once.'));
+      if (fresh) plans = [];
+      active = plans.length + idx;
+      plans.push(...batch);
+      compare = 0;
+      dirty ||= files.length > 1;
+      search = '';
+      mode = 'normal';
+      filter = '*';
+      tab = 0;
+      only = false;
+      render();
+      msg(
+        other
+          ? t('版本不同，请核对卡片效果。', 'Game versions differ. Check perk effects.')
+          : t('已读取 ', 'Loaded ') + batch.length + t(' 套方案', ' builds'),
+      );
+    } catch {
+      msg(
+        t(
+          '无法读取。请选择兼容的方案 JSON 文件，原方案保持不变。',
+          'Could not load this build JSON. Your builds are unchanged.',
+        ),
+      );
+    }
+  }
+  function rank(id, r) {
+    const p = val(),
+      c = P.cards.get(id);
+    if (r <= 0) {
+      delete p.perks[id];
+      return true;
+    }
+    if (r > c.c.length) return false;
+    if (!P.available(p, c)) {
+      msg(t('这张卡仅适用于另一种角色。', 'This perk requires the other character type.'));
+      return false;
+    }
+    if (c.g && !p.perks[id] && P.compute(p).slots >= 6) {
+      msg(t('最多装备六张传奇卡。', 'Up to six legendary perks.'));
+      return false;
+    }
+    p.perks[id] = r;
+    return true;
+  }
+  function ask(cn, en) {
+    return window.confirm(t(cn, en));
+  }
+  document.addEventListener('click', (event) => {
+    const el = event.target.closest('button[data-act]');
+    if (!el) return;
+    const [act, k, b, v] = el.dataset.act.split(':'),
+      p = val();
+    const editing = () => {
+      dirty = true;
+      render();
+    };
+    if (act === 'save' || act === 'saveone') return download(act === 'saveone');
+    if (act === 'open') return $('files').click();
+    if (act === 'cancel') return $('picker').close();
+    if (act === 'slot') return pick(k, b);
+    if (act === 'inspect') return inspect(k);
+    if (act === 'language') {
+      zh = !zh;
+      if (langQuery && location.protocol !== 'file:') {
+        const u = new URL(location.href);
+        u.searchParams.set('lang', zh ? 'zh' : 'en');
+        history.replaceState(null, '', u);
+      }
+      try {
+        localStorage.setItem('fo76-language', zh ? 'zh' : 'en');
+      } catch {}
+    } else if (act === 'tab') tab = +k;
+    else if (['jump', 'filter', 'mode'].includes(act)) {
+      if (act === 'mode') {
+        mode = k;
+        filter = '*';
+      } else {
+        filter = act === 'jump' ? letters[k] : k;
+        mode = 'normal';
+      }
+      tab = 0;
+      search = '';
+      if ($('library')) $('library').scrollTop = 0;
+    } else {
+      if (['new', 'clone'].includes(act)) {
+        if (plans.length >= 50) return msg(t('最多 50 套方案', 'Up to 50 builds'));
+        const q = act === 'new' ? P.empty() : structuredClone(p);
+        if (act === 'clone')
+          q.name = (p.name.trim() || t('方案 ', 'Build ') + (active + 1)).slice(0, 60) + t(' 副本', ' copy');
+        else tab = 0;
+        compare = active;
+        active = plans.push(q) - 1;
+        search = '';
+        filter = '*';
+        mode = 'normal';
+        only = false;
+      } else if (act === 'remove') {
+        if (!ask('删除当前方案？', 'Delete this build?')) return;
+        plans.splice(active, 1);
+        if (!plans.length) plans.push(P.empty());
+        active = Math.max(0, active - 1);
+      } else if (act === 'plus' || act === 'minus') {
+        const m = P.compute(p);
+        if (act === 'minus' && p.auto && m.spent[k] - m.legendary[k] >= m.base[k])
+          return msg(
+            t('先降低卡片等级，或关闭按卡自动加点。', 'Reduce a perk rank or turn off auto-allocation.'),
+          );
+        p.base[k] = Math.max(1, Math.min(15, m.base[k] + (act === 'plus' ? 1 : -1)));
+      } else if (['drop', 'rank', 'higher', 'lower'].includes(act)) {
+        const cur = p.perks[k] || 0;
+        const r =
+          act === 'drop' ? 0 : act === 'higher' ? cur + 1 : act === 'lower' ? cur - 1 : cur === +b ? 0 : +b;
+        if (!rank(k, r)) return;
+        $('picker').close();
+      } else if (act === 'choose') {
+        p.gear[k].stars[b] = v;
+        $('picker').close();
+      } else if (act === 'copyarmor') {
+        if (
+          p.gear.slice(2).some((x) => x.stars.some(Boolean)) &&
+          !ask('覆盖四肢的全部词条？', 'Replace all four limb effects?')
+        )
+          return;
+        for (const piece of p.gear.slice(2)) piece.stars = [...p.gear[1].stars];
+      } else if (act === 'cleargear') {
+        if (!ask('清空全部装备词条？', 'Clear all legendary effects?')) return;
+        p.gear.forEach((x) => x.stars.fill(''));
+      } else if (act === 'clear') {
+        if (!ask('移除所有普通卡和传奇卡？', 'Remove all normal and legendary perks?')) return;
+        p.perks = {};
+      } else if (act === 'mutation' || act === 'food') {
+        const list = act === 'food' ? p.food : p.mutations;
+        if (list.includes(k)) list.splice(list.indexOf(k), 1);
+        else {
+          list.push(k);
+          if (P.conflicts(p)) {
+            list.pop();
+            return msg(t('食草动物与食肉动物只能选择一种。', 'Choose either Herbivore or Carnivore.'));
+          }
+        }
+      } else if (act === 'clearfood') p.food = [];
+      else if (act === 'togglelucky') {
+        const x = p.gear[0].stars;
+        if (
+          x[2] &&
+          !P.compute(p).lucky &&
+          !ask('将武器第三星替换成幸运一击？', 'Replace the third weapon effect with Lucky Hit?')
+        )
+          return;
+        x[2] = P.compute(p).lucky ? '' : D.mods.find((m) => m.n[0] === 'Lucky Hit').id;
+      } else return;
+      editing();
+      if (['new', 'clone'].includes(act)) document.querySelector('.title').select();
+      else if (el.isConnected === false && !$('picker').open)
+        document.querySelector('[data-act="' + el.dataset.act + '"]')?.focus({ preventScroll: true });
+      return;
+    }
+    render();
+  });
+  document.addEventListener('input', (e) => {
+    const x = e.target,
+      p = val();
+    if (x.id === 'search') {
+      search = x.value;
+      listCards(p);
+      $('library').scrollTop = 0;
+    }
+    if (x.id === 'foodQ') {
+      foodQ = x.value;
+      $('foodList').innerHTML = foodList(p, P.compute(p));
+      $('foodList').scrollTop = 0;
+    }
+    if (!x.dataset.field) return;
+    const [k, j] = x.dataset.field.split(':');
+    if (k === 'name' || k === 'notes') {
+      p[k] = x.value;
+      dirty = true;
+      if (k === 'name' && tab === 4)
+        document
+          .querySelectorAll('.compare thead th:nth-child(2)')
+          .forEach((th) => (th.textContent = p.name.trim() || t('方案 ', 'Build ') + (active + 1)));
+    }
+    if (k === 'piece') {
+      p.gear[j].name = x.value;
+      dirty = true;
+    }
+  });
+  document.addEventListener('change', (e) => {
+    const x = e.target,
+      p = val();
+    if (x.id === 'files') return void load();
+    if (!x.dataset.field) return;
+    const [k, j] = x.dataset.field.split(':');
+    if (['name', 'piece', 'notes'].includes(k)) {
+      if (k === 'name' && plans.length > 1) {
+        const s = document.querySelector('[data-field=plan]');
+        s.options[active].text = p.name.trim() || t('方案 ', 'Build ') + (active + 1);
+      }
+      return;
+    }
+    const number =
+      x.type === 'number'
+        ? Math.min(+x.max, Math.max(+x.min, Math.trunc(Number(x.value) || 0)))
+        : Number(x.value);
+    if (k === 'plan') {
+      compare = active;
+      active = number;
+    } else if (k === 'compare') compare = number;
+    else if (k === 'only') only = x.checked;
+    else if (k === 'foodType') foodType = x.value;
+    else {
+      if (k === 'savvy') rank(P.savvy, number);
+      else if (k === 'armor' || k === 'weapon') {
+        const discard = [];
+        p.gear.forEach((g, i) => {
+          if ((i === 0) === (k === 'weapon'))
+            g.stars.forEach((id, n) => {
+              if (id && !P.mods.get(id).k.includes(x.value)) discard.push([g, n]);
+            });
+        });
+        if (
+          discard.length &&
+          !ask('切换会清除不兼容的词条，继续？', 'Clear incompatible effects and switch?')
+        ) {
+          x.value = p[k];
+          return;
+        }
+        discard.forEach(([g, n]) => (g.stars[n] = ''));
+        p[k] = x.value;
+      } else if (k === 'extra') p.extra[j] = number;
+      else if (k === 'auto') {
+        if (!x.checked) p.base = P.compute(p).base;
+        p.auto = x.checked;
+      } else p[k] = number;
+      dirty = true;
+    }
+    render();
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (dirty) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  });
+  render();
+})();

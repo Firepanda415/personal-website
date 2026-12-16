@@ -121,6 +121,7 @@ export async function build() {
   const wardogs = await toolDir('WDTOOL_DIR', 'MZ-Wardogs');
   const stellaris = await toolDir('STELLARIS_DIR', 'stellaris_save_visualization');
   await mkdir(new URL('./dist/', import.meta.url), {recursive:true});
+  await cp(new URL('./tools/fallout76/', import.meta.url), new URL('./dist/fallout76/', import.meta.url), {recursive:true});
   if (stellaris) {
     await cp(resolve(stellaris, 'web'), new URL('./dist/stellaris/', import.meta.url), {recursive:true});
   }
