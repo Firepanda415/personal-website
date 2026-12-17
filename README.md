@@ -6,7 +6,7 @@ A static site built with Node.js, with pages for biography, professional experie
 
 ## Local development
 
-The site serves four tools. The [Fallout 76 Perk Planner](https://mqzh.science/fallout76/) ships from `tools/fallout76/`. To update it, run `npm run sync:fallout76` with the local `fallout76-planner` repository next to this one, or set `FALLOUT76_DIR` to its root. Test the site and commit the refreshed files with the website.
+The site serves four tools. The [Fallout 76 Perk Planner](https://mqzh.science/fallout76/) ships from `tools/fallout76/`. To update it, run `npm run sync:fallout76` with the local `fallout-76-character-planner` repository next to this one, or set `FALLOUT76_DIR` to its root. Test the site and commit the refreshed files with the website.
 
 For the other three tools, check out a repository next to this one or set the corresponding environment variable. The build skips tools that are absent. An explicitly configured directory must exist.
 
