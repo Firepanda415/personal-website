@@ -12,6 +12,7 @@
     only = false,
     compare = 0,
     defaultBuild = null,
+    previewLucky = false,
     foodQ = '',
     foodType = '',
     dirty = false,
@@ -122,7 +123,10 @@
    t('角色', 'Type'),
  )}
  ${input('hp', p.hp, 1, 100, t('生命 %', 'HP %'))}</div></div>
- <section class="dashboard">
+ <section class="dashboard" id="dashboard">${dashboard(p, m)}</section>`;
+  }
+  function dashboard(p, m) {
+    return `
  <div class="statsline"><b>S.P.E.C.I.A.L.</b>
  <div>${t('剩余属性点', 'Points left')} <strong class="${m.left < 0 ? 'bad' : ''}">${m.left}</strong></div>
  <div>${t('传奇卡槽', 'Legendary slots')} <strong>${m.slots}/${m.allowed}</strong></div>
@@ -134,9 +138,10 @@
  <button class="attname" data-act="jump:${i}"><b>${l}</b>${attribute(i)}${icon(l)}</button>
  <div class="adjust">${button('minus:' + i, '−', '', '', t('减少', 'Decrease ') + attribute(i))}<strong>${m.base[i]}</strong>${button('plus:' + i, '+', '', '', t('增加', 'Increase ') + attribute(i))}</div>
  <span class="meter"><i style="width:${Math.min(100, (m.spent[i] * 100) / m.capacity[i])}%"></i></span>
- <div class="cap"><span>${t('占用', 'Used')} ${m.spent[i]}/${m.capacity[i]}</span><b>${m.legendary[i] ? '★+' + m.legendary[i] : ''}</b></div></article>`,
+ <div class="cap"><span>${t('占用', 'Used')} ${m.spent[i]}/${m.capacity[i]}</span><b>${m.legendary[i] ? '★+' + m.legendary[i] : ''}</b></div>
+ <div class="effective"><span>${t('总属性', 'Total')}</span><b>${num(m.total[i])}</b></div></article>`,
    )
-   .join('')}</div></section>`;
+   .join('')}</div>${overview(p, m)}`;
   }
   function warnings(p, m) {
     const list = [];
@@ -188,7 +193,7 @@
     for (const x of D.cards)
       if (
         p.perks[x.id] &&
-        ['Nerd Rage!', 'Serendipity', 'Born Survivor', 'Dead Man Sprinting'].includes(x.n[0])
+        ['Radicool', 'Nerd Rage!', 'Serendipity', 'Born Survivor', 'Dead Man Sprinting'].includes(x.n[0])
       )
         items.push(text(x) + ' · ' + esc(v.perk(x, p.perks[x.id])));
     const first = P.mods.get(p.gear[0].stars[0]);
@@ -205,7 +210,7 @@
     const group = (name, fields) => `<fieldset><legend>${name}</legend>${fields.join('')}</fieldset>`;
 
     return `<details class="settings box" id="conditions"><summary>${t('战斗条件', 'Combat conditions')} <span>${t('猛攻', 'Onslaught')} ${v.count}/${v.maxStacks}　${t('致残部位', 'Crippled limbs')} ${c.limbs}　${t('负面效果', 'Impairments')} ${v.impaired}</span></summary>
-      <div class="pad"><p class="hint">${t('只修改当前方案。层数按本方案上限计算。生命比例和辐射量分开填写。', 'Settings apply to this build. Stack counts stop at its caps. Enter HP and rads separately.')}</p>
+      <div class="pad"><p class="hint">${t('只修改当前方案。层数按本方案上限计算。辐射比例按 100% 减去生命比例计算。', 'Settings apply to this build. Stack counts stop at its caps. Radiation is estimated as 100% minus HP %.')}</p>
       <div class="settings-grid">
       ${group(t('角色与队伍', 'Character & team'), [
         teamField(p),
@@ -215,7 +220,6 @@
         ...(p.team
           ? [amount('teammates', '队友人数', 'Teammates'), toggle('ghoul', '有尸鬼队友', 'Ghoul teammate')]
           : []),
-        amount('rads', '辐射量', 'Rads'),
         amount('junk', '垃圾件数', 'Junk items'),
         toggle('night', '夜间', 'Night'),
         toggle('diseased', '患病', 'Diseased'),
@@ -252,7 +256,7 @@
       ])}
       ${group(t('层数与命中', 'Stacks & hits'), [amount('stacks', '猛攻层数', 'Onslaught'), amount('storm', '子弹风暴层数', 'Bullet Storm'), amount('kills', '连杀层数', 'Kill streak'), amount('hits', '松肉锤命中次数', 'Tenderizer hits'), toggle('close', '近距离', 'Close range')])}
       ${group(t('目标状态', 'Target conditions'), [amount('limbs', '致残部位数', 'Crippled limbs'), toggle('bleed', '流血', 'Bleeding'), toggle('fire', '燃烧', 'Burning'), toggle('poison', '中毒', 'Poisoned'), toggle('frost', '冰冻减速', 'Cryo slow')])}
-      </div><p class="fine">${t('总伤害抗性、单次 AP 和弹丸数填 0 时使用装备估值，填入游戏面板数值可覆盖。无甲加成要求普通护甲五个部位均为空。', 'Set DR, AP cost or projectiles to 0 to use gear estimates. Enter a measured total to override it. Unarmored requires five empty body armor slots.')}</p>
+      </div><p class="fine">${t('总伤害抗性、单次 AP 和弹丸数填 0 时使用角色估值。手填的总伤害抗性只用于铁拳。无甲加成要求普通护甲五个部位均为空。', 'Set DR, AP cost or projectiles to 0 to use build estimates. A DR override affects Iron Fist alone. Unarmored requires five empty body armor slots.')}</p>
       </div></details>`;
   }
   const resistNames = () =>
@@ -448,8 +452,8 @@
           'Set HP % at the top. Each Unyielding piece grants +1, +2 or +3 to every stat except END at or below 60%, 40% or 20% HP. Five pieces give +15 at 20% HP. Perk capacity stays the same.',
         ),
         t(
-          '「走运」要求生命低于 30%，穿动力装甲或超重时无法闪避。「辐无敌」看辐射量，同样是 20% 生命，也可能来自受伤。请在战斗条件中另填辐射量。',
-          'Serendipity requires HP below 30%. Power armor and excess carry weight prevent evasion. Radicool checks rads. Damage alone can leave you at 20% HP, so enter radiation separately.',
+          '「走运」要求生命低于 30%，穿动力装甲或超重时无法闪避。「辐无敌」按辐射量加力量。规划器假设缺失生命全部来自辐射。例如生命 40% 时，辐射为 600 RAD，力量 +5。',
+          'Serendipity requires HP below 30%. Power armor and excess carry weight prevent evasion. For Radicool the planner assumes all missing HP is radiation. At 40% HP, 600 RAD grants +5 STR.',
         ),
       ],
       ['Barbarian', 'Nerd Rage!', 'Serendipity', 'Radicool'],
@@ -623,7 +627,12 @@
       special(g.stats),
       g.emergency ? t('紧急模式 · 所受伤害 −50%，移动速度 +25%', 'Emergency Protocols · Damage taken −50%, move speed +25%') : '',
     ].filter(Boolean).join(' · ');
-    const values = ['carry', 'ap', 'hp', 'regen'].map((k) => [statName(k), signed(g[k])]);
+    const values = [
+      [t('负重加成', 'Carry bonus'), signed(g.carry)],
+      [t('AP 加成', 'AP bonus'), signed(g.ap)],
+      [t('HP 加成', 'HP bonus'), signed(g.hp)],
+      [statName('regen'), signed(g.regen)],
+    ];
     return `<div class="gear-totals">
       <div class="totals-title"><b>${armorName(p.armor)} · ${weaponName(p.primary)}</b>
         <span>${t('装备加成', 'Gear bonuses')}</span></div>
@@ -820,6 +829,66 @@
    button('clearfood', t('清空', 'Clear'), 'link'),
  )}</div>`;
   }
+  const sourceByName = new Map([...D.cards, ...D.mutations].map((entry) => [entry.n[0], entry]));
+  function overview(p, m) {
+    const s = m.vitals;
+    return `<div class="vital-bar">
+      <div class="hp-preview">
+        <small>${t('HP 当前 / 上限', 'HP current / max')}</small>
+        <strong>${num(s.current)} <span>/ ${num(s.hp)}</span></strong>
+        <div class="hp-track"><i style="width:${p.hp}%"></i></div>
+      </div>
+      <div><small>${t('AP 上限', 'Max AP')}</small><strong>${num(s.ap)}</strong></div>
+      <div><small>${t('辐射', 'Radiation')} · ${100 - p.hp}%</small><strong>${m.rads} <span>RAD</span></strong></div>
+      <div class="resist-strip">${resistNames().map((label, i) =>
+        `<div><small>${label}${t('抗性', ' RES')}</small><strong>${num(s.res[i])}</strong></div>`).join('')}</div>
+    </div>`;
+  }
+  function statBreakdown(p, m) {
+    const names = { base: t('基础与总属性', 'Base & SPECIAL'), equipment: t('装备与内衬', 'Gear & lining'), food: t('食物和饮料', 'Food & drink') };
+    const cells = (row) => [row.hp, row.ap, row.carry, ...row.res];
+    const rows = m.vitals.rows.filter((row) => cells(row).some(Boolean));
+    return section(t('生命、行动点与抗性', 'Health, AP & resistances'),
+      `<div class="pad"><div class="scroll"><table class="vital-table">
+        <thead><tr><th>${t('来源', 'Source')}</th><th>HP</th><th>AP</th><th>${t('额外负重', 'Extra carry')}</th>
+        ${resistNames().map((label) => `<th>${label}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((row) => `<tr><th>${names[row.key] || text(sourceByName.get(row.key))}</th>
+          ${cells(row).map((n) => `<td>${n ? signed(n) : '·'}</td>`).join('')}</tr>`).join('')}
+          <tr class="sum"><th>${t('合计', 'Total')}</th>${cells(m.vitals).map((n) => `<td>${num(n)}</td>`).join('')}</tr></tbody>
+      </table></div>
+      <p class="hint">${t('基础 HP = 245 + 耐力 × 5，基础 AP = 60 + 敏捷 × 10。两项都使用总属性。当前生命按上限的 ', 'Base HP = 245 + END × 5 and base AP = 60 + AGI × 10. Both use total SPECIAL. Current HP is ')}${p.hp}%${t(' 计算。', ' of maximum HP.')}</p>
+      <p class="fine">${t('铁甲衣只放大护甲本身和改件的抗性。额外负重不含基础负重、力量和背包本体。表中不含饱食、饮水状态、限时药物和套装特效。', 'Ironclad scales armor pieces and fitted mods. Extra carry excludes base capacity, STR and the backpack itself. Hunger and thirst meters, chems and set bonuses are outside these estimates.')}</p></div>`);
+  }
+  function criticalPanel(p, m) {
+    const weapon = p.gear[0], item = P.items.get(weapon.item);
+    const title = [weaponName(p.primary), item && text(item), esc(weapon.name)].filter(Boolean).join(' · ');
+    const third = P.mods.get(weapon.stars[2]);
+    const demo = previewLucky && !m.lucky;
+    const result = demo ? P.critical(true, m.rank, m.lb, m.total[6]) : m;
+    const target = result.need == null ? t('暂无实测值', 'No data') : result.short
+      ? t('还差 ', 'Need ') + num(result.short) + t(' 点运气', ' more Luck')
+      : t('达到门槛', 'Target reached');
+    const control = select('savvy', [0, 1, 2, 3].map((x) => [x, x ? x + '★' : t('未装备', 'Off')]),
+      m.rank, t('暴击领悟', 'Critical Savvy'));
+    const table = P.matrix[Number(m.lucky || demo)].map((row, rank) =>
+      `<tr><th>${rank}</th>${row.map((v, j) => `<td class="${rank === m.rank && j === m.lb ? 'now' : v != null && v <= m.total[6] ? 'hit' : ''}">${v ?? '·'}</td>`).join('')}</tr>`
+    ).join('');
+    const status = m.lucky ? t('已计入主武器的幸运一击', 'Lucky Hit included from primary')
+      : demo ? t('演示中 · 假设加幸运一击', 'Preview · With Lucky Hit')
+      : t('主武器未装备幸运一击', 'No Lucky Hit on primary');
+    return section(t('两枪一暴 · 所需运气', 'Luck for every other hit'),
+      `<div class="pad critical-panel">
+        <b>${t('主武器', 'Primary')} · ${title}</b>
+        <div class="crit-source"><span>★★★ ${third ? text(third) : t('未选择', 'Empty')}</span>
+          <b class="${demo ? 'demo' : ''}">${status}</b></div>
+        <div class="actions">${control}</div>
+        <div class="result${demo ? ' demo' : ''}"><strong>${num(m.total[6])} / ${result.need ?? '?'}</strong>${target}</div>
+        ${demo ? `<p class="hint">${t('实际所需运气', 'Actual Luck target')} ${m.need ?? '?'} · ${t('演示只切换此表，不会替换三星词条。', 'Preview affects only this table. Your third star stays equipped.')}</p>` : ''}
+        <p class="hint">${t('行是暴击领悟等级，列是超越极限件数。点号表示缺少实测值。', 'Rows show Critical Savvy ranks. Columns show Limit-Breaking pieces. Dots indicate missing data.')}</p>
+        <div class="scroll"><table><thead><tr><th>★</th>${[0, 1, 2, 3, 4, 5].map((v) => `<th>${v}</th>`).join('')}</tr></thead><tbody>${table}</tbody></table></div>
+        <p class="hint">${t('按连续命中计算。黄色为当前组合，绿色为已达到的门槛。', 'Assumes consecutive hits. Gold marks your combination and green marks reachable targets.')} <a href="${source}" target="_blank" rel="noreferrer">${t('社区实测表', 'Community tests')} ↗</a></p></div>`,
+      m.lucky ? '' : button('previewlucky', demo ? t('结束演示', 'End preview') : t('假设加幸运一击', 'Preview Lucky Hit'), 'mini'));
+  }
   function analysis(p, m) {
     const lines = [
       [t('基础点数', 'Base'), m.base],
@@ -827,7 +896,7 @@
       [t('传奇词条', 'Legendary effects'), m.gear],
       [t('装备改件', 'Fitted mods'), m.equipment.stats],
       [t('内衣风格', 'Underarmor'), m.under],
-      [t('条件卡', 'Conditional perks'), m.bonus],
+      ...m.specialPerks.map(({ key, row }) => [text(sourceByName.get(key)), row]),
       [t('变异', 'Mutations'), m.mutation],
       [t('饮食', 'Food'), m.food],
     ];
@@ -842,36 +911,9 @@
  <tr class="sum"><th>${t('总属性', 'Total')}</th>${m.total.map((v) => `<td>${num(v)}</td>`).join('')}</tr></tbody></table></div>
  <p class="hint">${t('不屈不挠提升耐力以外的属性。仅基础点数与传奇属性卡提供卡槽点数，每项上限 15。其他修正可填营地、药物等尚未计入的净加成。', 'Unyielding affects all stats except END. Only base and legendary SPECIAL grant perk capacity, up to 15. Use Other for bonuses such as camp buffs and chems that are missing from this table.')}</p>
  <p class="hint">${t('这里估算七项属性和暴击门槛。特殊装备、服务器取整、非属性效果请以游戏为准。', 'Estimates cover SPECIAL and critical thresholds. Check item exceptions, rounding and other effects in game.')}</p></div>`;
-    const need =
-      m.need == null
-        ? t('暂无实测值', 'No data')
-        : m.short
-          ? t('还差 ', 'Need ') + num(m.short) + t(' 点运气', ' more Luck')
-          : t('达到门槛', 'Target reached');
-    const control = select(
-      'savvy',
-      [0, 1, 2, 3].map((x) => [x, x === 0 ? t('未装备', 'Off') : x + '★']),
-      m.rank,
-      t('暴击领悟', 'Critical Savvy'),
-    );
-    const table = P.matrix[Number(m.lucky)]
-      .map(
-        (row, r) =>
-          `<tr><th>${r}</th>${row.map((v, j) => `<td class="${r === m.rank && j === m.lb ? 'now' : v != null && v <= m.total[6] ? 'hit' : ''}">${v ?? '·'}</td>`).join('')}</tr>`,
-      )
-      .join('');
-    return (
-      summary(p, m) + equipmentSummary(p, m) +
-      `<div class="pair stats">${section(t('属性明细', 'SPECIAL breakdown'), grid)}
- ${section(
-   t('两枪一暴 · 所需运气', 'Luck for every other hit'),
-   `<div class="pad"><div class="actions">${control}</div><div class="result"><strong>${num(m.total[6])} / ${m.need ?? '?'}</strong>${need}</div>
- <p class="hint">${t('行是暴击领悟等级，列是超越极限件数。点号表示缺少实测值。', 'Rows show Critical Savvy ranks. Columns show Limit-Breaking pieces. Dots indicate missing data.')}</p>
- <div class="scroll"><table><thead><tr><th>★</th>${[0, 1, 2, 3, 4, 5].map((v) => `<th>${v}</th>`).join('')}</tr></thead><tbody>${table}</tbody></table></div>
- <p class="hint">${t('按连续命中计算。黄色为当前组合，绿色为已达到的门槛。', 'Assumes consecutive hits. Gold marks your combination and green marks reachable targets.')} <a href="${source}" target="_blank" rel="noreferrer">${t('社区实测表', 'Community tests')} ↗</a></p></div>`,
-   button('togglelucky', (m.lucky ? '✓ ' : '＋ ') + t('幸运一击', 'Lucky Hit'), 'mini'),
- )}</div>`
-    );
+    return summary(p, m) +
+      `<div class="pair stats">${section(t('属性明细', 'SPECIAL breakdown'), grid)}${criticalPanel(p, m)}</div>` +
+      statBreakdown(p, m) + equipmentSummary(p, m);
   }
   function comparison(p, m, v) {
     if (plans.length === 1)
@@ -894,6 +936,12 @@
       [t('传奇卡槽', 'Legendary slots'), m.slots, n.slots],
       [t('卡片币', 'Perk coins'), m.coins, n.coins],
       [t('生命 %', 'HP %'), p.hp, b.hp],
+      [t('辐射', 'Radiation'), m.rads + ' RAD', n.rads + ' RAD'],
+      [t('当前 HP', 'Current HP'), ...[m, n].map((x) => num(x.vitals.current))],
+      [t('HP 上限', 'Max HP'), ...[m, n].map((x) => num(x.vitals.hp))],
+      [t('AP 上限', 'Max AP'), ...[m, n].map((x) => num(x.vitals.ap))],
+      [t('额外负重', 'Extra carry'), ...[m, n].map((x) => signed(x.vitals.carry))],
+      ...resistNames().map((key, i) => [key + t('抗性', ' resist'), ...[m, n].map((x) => num(x.vitals.res[i]))]),
       [
         t('防具', 'Armor'),
         ...[m, n].map((v, i) =>
@@ -922,10 +970,11 @@
       ],
       [t('主武器', 'Primary'), ...[p, b].map((x) => weaponName(x.primary) + ' · ' + (x.gear[0].item ? text(P.items.get(x.gear[0].item)) : esc(x.gear[0].name)))],
       [t('装备抗性', 'Gear resistances'), ...[m, n].map((x) => resist(x.equipment.res) || '0')],
-      ...['carry', 'ap', 'hp', 'regen'].map((k) => [statName(k), ...[m, n].map((x) => signed(x.equipment[k]))]),
+      ...['carry', 'ap', 'hp', 'regen'].map((k) => [t('装备 · ', 'Gear · ') + statName(k), ...[m, n].map((x) => signed(x.equipment[k]))]),
       ...weightNames().map((k, j) => [k + t('减重', ' weight reduction'), ...[m, n].map((x) => x.equipment.weights[j] + '%')]),
       [t('致残部位', 'Crippled limbs'), p.conditions.limbs, b.conditions.limbs],
       [t('负面效果', 'Impairments'), v.impaired, views[1].impaired],
+      [t('主武器幸运一击', 'Lucky Hit on primary'), ...[m, n].map((x) => x.lucky ? '✓' : '–')],
       [t('暴击所需运气', 'Luck target'), m.need, n.need],
       [t('缺少运气', 'Luck shortfall'), m.short, n.short],
       ...letters.map((l, i) => [attribute(i), num(m.total[i]), num(n.total[i])]),
@@ -971,7 +1020,9 @@
     const old = ['library', 'foodList'].map((id) => $(id)?.scrollTop || 0);
     const expanded = Array.from(document.querySelectorAll('[data-expand][open]'), (x) => x.dataset.expand);
     const wasOpen = $('conditions')?.open || false;
-    if (!hpOnly) {
+    if (tab !== 3 || m.lucky) previewLucky = false;
+    if (hpOnly) $('dashboard').innerHTML = dashboard(p, m);
+    else {
       header();
       $('app').innerHTML = `<div class="wrap">${toolbar(p, m)}<div id="stage"></div></div>`;
     }
@@ -1130,6 +1181,13 @@
       dirty = true;
       render();
     };
+    if (act === 'previewlucky') {
+      previewLucky = !previewLucky;
+      render();
+      document.querySelector('[data-act="previewlucky"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (['new', 'clone', 'remove'].includes(act)) previewLucky = false;
     if (act === 'save' || act === 'saveone') return download(act === 'saveone');
     if (act === 'open') return $('files').click();
     if (act === 'cancel') return $('picker').close();
@@ -1219,16 +1277,7 @@
           }
         }
       } else if (act === 'clearfood') p.food = [];
-      else if (act === 'togglelucky') {
-        const x = p.gear[0].stars;
-        if (
-          x[2] &&
-          !P.compute(p).lucky &&
-          !ask('将武器第三星替换成幸运一击？', 'Replace the third weapon effect with Lucky Hit?')
-        )
-          return;
-        x[2] = P.compute(p).lucky ? '' : D.mods.find((m) => m.n[0] === 'Lucky Hit').id;
-      } else return;
+      else return;
       editing();
       if (['new', 'clone'].includes(act)) document.querySelector('.title').select();
       else if (el.isConnected === false && !$('picker').open)
@@ -1294,6 +1343,7 @@
       return;
     }
     if (k === 'plan') {
+      previewLucky = false;
       compare = active;
       active = number;
     } else if (k === 'compare') compare = number;

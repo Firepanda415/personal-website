@@ -1,63 +1,8 @@
 globalThis.PerkEffects = (() => {
   'use strict';
-  // X and Y come from Startup.ba2 CurveTables. Clamp to the end points and interpolate before display rounding.
-  function curve(key, x) {
-    return Planner.interpolate(deckData.curves[key], x);
-  }
+  const { scaled, curve, perkValue, diseaseSensitive } = Planner;
   const n = (x) => Number(x.toFixed(2));
   const attributes = ['STR', 'PER', 'END', 'CHA', 'INT', 'AGI', 'LCK'];
-  // Magnitudes in AbPerk* spells use the specified SPECIAL actor value. Some curves store fractions.
-  const scaled = {
-    Barbarian: [0, 'barbarianbonus', '伤害抗性', 'DR'],
-    'Strong Back': [0, 'strongbackbonus', '负重上限', 'Carry weight'],
-    Awareness: [1, 'awarenessbonus', 'V.A.T.S. 命中', 'V.A.T.S. accuracy', '%'],
-    Refractor: [1, 'refractorbonus', '能量抗性', 'ER'],
-    'Adamantium Skeleton': [2, 'adamantiumskeletonbonus', '肢体减伤', 'Limb damage reduction', '%'],
-    'Iron Stomach': [2, 'ironstomachbonus', '伤害和能量抗性各', 'DR & ER'],
-    'Lead Belly': [2, 'leadbellybonus', '饮食辐射减免', 'Ingested radiation reduction', '%'],
-    LifeGiver: [2, 'lifegiverbonus', '生命上限', 'Max HP'],
-    'Natural Resistance': [
-      2,
-      'naturalresistancebonus',
-      '火焰、冰冻、毒素抗性各',
-      'Fire, cryo & poison resist',
-    ],
-    'Rad Resistant': [2, 'radresistantbonus', '辐射抗性', 'Rad resist'],
-    'Thirst Quencher': [2, 'thirstquencherbonus', '行动点数上限', 'Max AP'],
-    Vaccinated: [2, 'vaccinatedbonus', '疾病抗性', 'Disease resist', '%'],
-    Bodyguards: [3, 'bodyguardsbonus', '伤害和能量抗性各', 'DR & ER'],
-    Inspirational: [3, 'inspirationalselfbonus', '经验值', 'XP', '%'],
-    'Spiritual Healer': [3, 'spiritualhealerselfbonus', '生命恢复速率', 'HP regen'],
-    'First Aid': [4, 'firstaidbonus', '治疗针恢复量', 'Stimpak healing', '%'],
-    Pharmacist: [4, 'pharmacistbonus', '消辐宁消辐量', 'RadAway removal', '%'],
-    'Science!': [4, 'sciencebonus', '能量伤害', 'Energy damage', '%', 100],
-    Cryologist: [4, 'scienceexpertbonus', '冰冻伤害', 'Cryo damage', '%', 100],
-    'Pyro-Technician': [4, 'sciencemasterbonus', '火焰伤害', 'Fire damage', '%', 100],
-    Evasive: [5, 'evasivebonus', '闪避几率', 'Evade chance', '%'],
-    Serendipity: [6, 'serendipitybonus', '闪避几率', 'Evade chance', '%'],
-    Ricochet: [6, 'ricochetbonus', '远程偏转几率', 'Ranged deflect chance', '%'],
-    'Four Leaf Clover': [
-      6,
-      'fourleafcloverbonus',
-      '未命中时获得正常暴击充能的',
-      'Miss charge as share of hit',
-      '%',
-      100,
-    ],
-    "Grim Reaper's Sprint": [
-      6,
-      'grimreaperssprintbonus',
-      'V.A.T.S. 击杀恢复 AP',
-      'AP back per V.A.T.S. kill',
-      '%',
-      100,
-    ],
-    'Bloody Mess': [6, 'bloodymesschance', '击杀流血目标时爆炸几率', 'Explosion on bleeding kill', '%', 100],
-    'Cap Collector': [6, 'capcollectorbonus', '瓶盖系数', 'Caps factor', '×'],
-    Scrounger: [6, 'scroungerbonus', '弹药系数', 'Ammo factor', '×'],
-    'Can Do!': [6, 'candobonus', '罐头系数', 'Canned food factor', '×'],
-    'Pharma Farma': [6, 'pharmafarmabonus', '药物系数', 'Chem factor', '×'],
-  };
   const onslaught = {
     'Gunslinger Expert': 3,
     'Gunslinger Master': 10,
@@ -69,7 +14,7 @@ globalThis.PerkEffects = (() => {
         ...p.conditions,
         apCost: p.conditions.apCost || n(m.equipment.weapon.apCost || 0),
         projectiles: p.conditions.projectiles || m.equipment.weapon.shots || 1,
-        dr: p.conditions.dr || n(m.equipment.res[0]),
+        dr: p.conditions.dr || m.vitals.res[0],
       },
       pa = p.armor === 'P',
       ranged = p.weapon === 'R',
@@ -136,7 +81,7 @@ globalThis.PerkEffects = (() => {
         return off(team);
       if (key === 'Serendipity' && p.hp >= 30) return off(hp + t('，需低于 30%', ', requires <30%'));
       if (c.encumbered && ['Serendipity', 'Evasive', "Packin' Light"].includes(key)) return off(over);
-      if (c.diseased && ['Thirst Quencher', 'Iron Stomach', 'Natural Resistance'].includes(key))
+      if (c.diseased && diseaseSensitive.includes(key))
         return off(healthy);
       if (c.encumbered && key === 'Moving Target') return off(over);
       if (key === 'Lucky Break' && (pa || m.bare)) return off(t('需要普通护甲', 'Requires body armor'));
@@ -148,18 +93,11 @@ globalThis.PerkEffects = (() => {
       )
         return off(t('需要高荧光值', 'Requires high Glow'));
       if (scaled[key]) {
-        const [i, source, zh, en, unit = '', mult = 1] = scaled[key];
-        let v = calc(source, i) * mult,
-          from = stat(i);
-        if (key === 'Barbarian' && m.bare) {
-          v *= 2;
-          from += t(' · 无甲 ×2', ' · Unarmored ×2');
-        }
-        if (key === 'Bodyguards') {
-          v *= m.teammates;
-          from += t(' · 队友 ×', ' · Teammates ×') + m.teammates;
-        }
-        if (key === 'Lead Belly') v = Math.min(v, 100);
+        const [i, , zh, en, unit = ''] = scaled[key];
+        const v = perkValue(p, m, key, r);
+        let from = stat(i);
+        if (key === 'Barbarian' && m.bare) from += t(' · 无甲 ×2', ' · Unarmored ×2');
+        if (key === 'Bodyguards') from += t(' · 队友 ×', ' · Teammates ×') + m.teammates;
         if (key === 'Serendipity') from = hp + ' · ' + from;
         const value = unit === '×' ? ' ×' + n(v) : (key === 'Four Leaf Clover' ? ' ' : ' +') + n(v) + unit;
         return from + ' → ' + t(zh, en) + value;
@@ -219,7 +157,7 @@ globalThis.PerkEffects = (() => {
             c.junk +
             ' → ' +
             t('伤害和能量抗性各 +', 'DR & ER +') +
-            n(c.junk ? curve('junkshielddrbonus', c.junk) * calc('junkshieldscalebonus', 6) : 0)
+            n(perkValue(p, m, key, r))
           );
         case 'Lone Wanderer':
           return p.team
@@ -234,8 +172,8 @@ globalThis.PerkEffects = (() => {
                 '%';
         case 'Iron Fist':
           return (
-            t('输入的伤害抗性 ', 'Entered DR ') +
-            c.dr +
+            (p.conditions.dr ? t('输入的伤害抗性 ', 'Entered DR ') : t('总伤害抗性 ', 'Total DR ')) +
+            n(c.dr) +
             ' → ' +
             t('徒手伤害 +', 'Unarmed damage +') +
             n(curve('ironfistbonus', c.dr)) +
@@ -265,20 +203,22 @@ globalThis.PerkEffects = (() => {
           return c.ghoul && m.teammates ? 'SPECIAL +' + r : off(t('需要尸鬼队友', 'Needs another ghoul'));
         case 'Happy-Go-Lucky':
           return c.alcohol ? t('运气 +', 'LCK +') + (r + 1) : off(t('未饮酒', 'No alcohol'));
+        case 'Nocturnal Fortitude':
+          return c.night ? t('生命上限 +', 'Max HP +') + perkValue(p, m, key, r) : off(t('白天', 'Daytime'));
         case 'Night Person':
           return c.night ? t('感知、智力各 +5', 'PER & INT +5') : off(t('白天', 'Daytime'));
         case 'Solar Powered':
           return c.night ? off(t('夜间', 'Nighttime')) : t('力量、耐力各 +5', 'STR & END +5');
         case 'Radicool':
-          return c.rads + ' RAD → ' + t('力量 +', 'STR +') + m.radStrength;
+          return m.rads + ' RAD → ' + t('力量 +', 'STR +') + m.radStrength;
         case 'Strange In Numbers':
           return p.team === 2
-            ? t('正面变异效果 ×1.25', 'Positive mutations ×1.25')
+            ? t('强化变异生效，属性按各变异的强化数值计算', 'Enhanced mutation values apply')
             : off(t('需要有变异的队友', 'Requires mutated teammate'));
         case 'Ironclad':
           return m.bare
             ? off(t('无甲', 'Unarmored'))
-            : t('护甲防护 +', 'Armor protection +') + (10 + r * 5) * (c.matched ? 2 : 1) + '%';
+            : t('护甲防护 +', 'Armor protection +') + perkValue(p, m, key, r) + '%';
         case 'Stabilized':
           return t('重型枪械精准度 +', 'Heavy gun accuracy +') + (pa ? 60 : 30) + '%';
         case 'Number Cruncher':
@@ -337,7 +277,7 @@ globalThis.PerkEffects = (() => {
         case 'Sizzling Style':
           return c.matched && !m.bare
             ? (key === 'Funky Duds' ? t('毒素抗性 +', 'Poison resist +') : t('火焰抗性 +', 'Fire resist +')) +
-                50 * r
+                perkValue(p, m, key, r)
             : off(t('需要同套护甲', 'Requires matching armor'));
         case 'Blood Sacrifice!':
           return c.apCost

@@ -43,7 +43,6 @@ globalThis.Planner = (() => {
     feral: [0, 1],
     teammates: [0, 3, 1],
     junk: [0, 100],
-    rads: [0, 1000],
     dr: [0, 10000],
     apCost: [0, 999],
     kills: [0, 10],
@@ -145,7 +144,12 @@ globalThis.Planner = (() => {
     }
     const count = (name) => names.slice(1).filter((row) => row.includes(name)).length;
     const pack = p.armor === 'A' ? p.backpack : '';
-    const res = lining.map((x, i) => x + (sum['r' + i] || 0));
+    const armorRes = lining.map((_, i) => sum['r' + i] || 0);
+    const res = lining.map((x, i) => x + armorRes[i]);
+    for (let i = 0; i < 6; i++) {
+      if (i > 0) res[i] += count('Elementalist') * 25;
+      if (i < 5) res[i] += count('Aegis') * (i < 2 ? 50 : 20);
+    }
     for (const [i, key] of ["Pyro-Technician's", "Cryologist's", "Poisoner's", 'HazMat'].entries())
       res[i + 2] += count(key) * 50;
     for (const i of [0, 1]) res[i] += count('Adrenal') * p.conditions.kills * 10;
@@ -160,11 +164,11 @@ globalThis.Planner = (() => {
       reduction(ammo, 'Batteries Included'),
     ];
     return {
-      weapon, stats, res, weights,
+      weapon, stats, armorRes, res, weights,
       ap: (sum.ap || 0) + count('Active') * 20,
       hp: (sum.hp || 0) + count('Healthy') * 20,
       regen: (sum.regen || 0) + count('Powered') * 5,
-      carry: (sum.carry || 0) + (pack === 'capacity' ? 60 : 0),
+      carry: (sum.carry || 0) + count("Hauler's") * 30 + (pack === 'capacity' ? 60 : 0),
       emergency: sum.emergency && p.hp <= 20 ? sum.emergency : 0,
     };
   }
@@ -233,6 +237,7 @@ globalThis.Planner = (() => {
     if (p.conditions !== undefined) {
       check(p.conditions && typeof p.conditions === 'object' && !Array.isArray(p.conditions));
       for (const [key, value] of Object.entries(p.conditions)) {
+        if (key === 'rads') continue;
         check(Object.hasOwn(ranges, key) && int(value, ...ranges[key]));
         q.conditions[key] = value;
       }
@@ -304,6 +309,138 @@ globalThis.Planner = (() => {
     const type = active.includes('Herbivore') ? 'plant' : active.includes('Carnivore') ? 'meat' : '';
     return { active, boost, scale: (k) => (!type || k === 'other' ? 1 : type === k ? 2 * boost : 0) };
   }
+  // Magnitudes in AbPerk* spells use the specified SPECIAL actor value. Some curves store fractions.
+  const scaled = {
+    Barbarian: [0, 'barbarianbonus', '伤害抗性', 'DR'],
+    'Strong Back': [0, 'strongbackbonus', '负重上限', 'Carry weight'],
+    Awareness: [1, 'awarenessbonus', 'V.A.T.S. 命中', 'V.A.T.S. accuracy', '%'],
+    Refractor: [1, 'refractorbonus', '能量抗性', 'ER'],
+    'Adamantium Skeleton': [2, 'adamantiumskeletonbonus', '肢体减伤', 'Limb damage reduction', '%'],
+    'Iron Stomach': [2, 'ironstomachbonus', '伤害和能量抗性各', 'DR & ER'],
+    'Lead Belly': [2, 'leadbellybonus', '饮食辐射减免', 'Ingested radiation reduction', '%'],
+    LifeGiver: [2, 'lifegiverbonus', '生命上限', 'Max HP'],
+    'Natural Resistance': [
+      2,
+      'naturalresistancebonus',
+      '火焰、冰冻、毒素抗性各',
+      'Fire, cryo & poison resist',
+    ],
+    'Rad Resistant': [2, 'radresistantbonus', '辐射抗性', 'Rad resist'],
+    'Thirst Quencher': [2, 'thirstquencherbonus', '行动点数上限', 'Max AP'],
+    Vaccinated: [2, 'vaccinatedbonus', '疾病抗性', 'Disease resist', '%'],
+    Bodyguards: [3, 'bodyguardsbonus', '伤害和能量抗性各', 'DR & ER'],
+    Inspirational: [3, 'inspirationalselfbonus', '经验值', 'XP', '%'],
+    'Spiritual Healer': [3, 'spiritualhealerselfbonus', '生命恢复速率', 'HP regen'],
+    'First Aid': [4, 'firstaidbonus', '治疗针恢复量', 'Stimpak healing', '%'],
+    Pharmacist: [4, 'pharmacistbonus', '消辐宁消辐量', 'RadAway removal', '%'],
+    'Science!': [4, 'sciencebonus', '能量伤害', 'Energy damage', '%', 100],
+    Cryologist: [4, 'scienceexpertbonus', '冰冻伤害', 'Cryo damage', '%', 100],
+    'Pyro-Technician': [4, 'sciencemasterbonus', '火焰伤害', 'Fire damage', '%', 100],
+    Evasive: [5, 'evasivebonus', '闪避几率', 'Evade chance', '%'],
+    Serendipity: [6, 'serendipitybonus', '闪避几率', 'Evade chance', '%'],
+    Ricochet: [6, 'ricochetbonus', '远程偏转几率', 'Ranged deflect chance', '%'],
+    'Four Leaf Clover': [
+      6,
+      'fourleafcloverbonus',
+      '未命中时获得正常暴击充能的',
+      'Miss charge as share of hit',
+      '%',
+      100,
+    ],
+    "Grim Reaper's Sprint": [
+      6,
+      'grimreaperssprintbonus',
+      'V.A.T.S. 击杀恢复 AP',
+      'AP back per V.A.T.S. kill',
+      '%',
+      100,
+    ],
+    'Bloody Mess': [6, 'bloodymesschance', '击杀流血目标时爆炸几率', 'Explosion on bleeding kill', '%', 100],
+    'Cap Collector': [6, 'capcollectorbonus', '瓶盖系数', 'Caps factor', '×'],
+    Scrounger: [6, 'scroungerbonus', '弹药系数', 'Ammo factor', '×'],
+    'Can Do!': [6, 'candobonus', '罐头系数', 'Canned food factor', '×'],
+    'Pharma Farma': [6, 'pharmafarmabonus', '药物系数', 'Chem factor', '×'],
+  };
+  const curve = (key, value) => interpolate(data.curves[key], value);
+  const diseaseSensitive = ['Thirst Quencher', 'Iron Stomach', 'Natural Resistance'];
+  function perkValue(p, m, key, rank) {
+    const c = p.conditions;
+    if (c.diseased && diseaseSensitive.includes(key)) return 0;
+    if (scaled[key]) {
+      const [i, source, , , , mult = 1] = scaled[key];
+      const value = curve(source, m.total[i]) * mult;
+      if (key === 'Barbarian' && m.bare) return value * 2;
+      if (key === 'Bodyguards') return value * m.teammates;
+      if (key === 'Lead Belly') return Math.min(value, 100);
+      return value;
+    }
+    switch (key) {
+      case 'Ironclad': return m.bare ? 0 : (10 + 5 * rank) * (c.matched ? 2 : 1);
+      case 'Junk Shield': return c.junk ? curve('junkshielddrbonus', c.junk) * curve('junkshieldscalebonus', m.total[6]) : 0;
+      case 'Nocturnal Fortitude': return c.night ? 50 * rank : 0;
+      case 'What Rads?': return [0, 50, 75, 100, 300][rank];
+      case 'Breathe It In': return -50 * rank;
+      case 'Sizzling Style':
+      case 'Funky Duds': return c.matched && !m.bare ? 50 * rank : 0;
+    }
+  }
+  // In SeventySix.esm, Player PRPS gives 205 HP and both playable races add 40.
+  // fAVDHealthStartEndMult is 5. fAVDActionPointsBase/Mult are 60 and 10.
+  // Apply the selected HP fraction once to the resulting maximum, before display rounding.
+  function vitals(p, m, mutations, boost, penalty) {
+    const rows = [];
+    const res = Array(6).fill(0);
+    let hp = 0, ap = 0, carry = 0;
+    const add = (key, { hp: h = 0, ap: a = 0, carry: w = 0, res: r = [] }) => {
+      const values = res.map((_, i) => r[i] ?? 0);
+      rows.push({ key, hp: h, ap: a, carry: w, res: values });
+      hp += h;
+      ap += a;
+      carry += w;
+      values.forEach((v, i) => (res[i] += v));
+    };
+    const g = m.equipment;
+    add('base', { hp: 245 + 5 * Math.max(1, m.total[2]), ap: 60 + 10 * Math.max(1, m.total[5]) });
+    add('equipment', g);
+    const perk = (key, apply) => {
+      const rank = m.ranks[key];
+      if (rank) add(key, apply(perkValue(p, m, key, rank)));
+    };
+    const dr = (v) => ({ res: [v, v] });
+    const rr = (v) => ({ res: [0, 0, 0, 0, 0, v] });
+    perk('LifeGiver', (v) => ({ hp: v }));
+    perk('Nocturnal Fortitude', (v) => ({ hp: v }));
+    perk('Thirst Quencher', (v) => ({ ap: v }));
+    perk('Strong Back', (v) => ({ carry: v }));
+    // Ironclad modifies the worn armor pieces, before lining, legendary effects and other buffs.
+    perk('Ironclad', (v) => ({ res: g.armorRes.map((x) => x * v / 100) }));
+    perk('Barbarian', (v) => ({ res: [v] }));
+    perk('Refractor', (v) => ({ res: [0, v] }));
+    perk('Iron Stomach', dr);
+    perk('Bodyguards', dr);
+    perk('Junk Shield', dr);
+    perk('Natural Resistance', (v) => ({ res: [0, 0, v, v, v] }));
+    perk('Sizzling Style', (v) => ({ res: [0, 0, v] }));
+    perk('Funky Duds', (v) => ({ res: [0, 0, 0, 0, v] }));
+    perk('Rad Resistant', rr);
+    perk('What Rads?', rr);
+    if (mutations.includes('Adrenal Reaction')) add('Adrenal Reaction', { hp: -50 * penalty });
+    if (mutations.includes('Scaly Skin'))
+      add('Scaly Skin', { ap: -50 * penalty, ...dr(boost > 1 ? 62 : 50) });
+    if (mutations.includes('Grounded')) add('Grounded', { res: [0, 100 * boost] });
+    if (mutations.includes('Marsupial')) add('Marsupial', { carry: 20 * boost });
+    const food = (key) => m.benefits[key]?.amount || 0;
+    add('food', {
+      hp: food('hp'), ap: food('ap'), carry: food('carry'),
+      res: [food('dr'), food('energy'), 0, 0, food('poison'), food('rad')],
+    });
+    perk('Breathe It In', (v) => rr(Math.max(v, -res[5])));
+    return { hp, current: hp * p.hp / 100, ap, carry, res, rows };
+  }
+  function critical(lucky, rank, pieces, luck) {
+    const need = matrix[Number(lucky)][rank][pieces];
+    return { need, short: need == null ? null : Math.max(0, need - luck) };
+  }
   function compute(p) {
     const spent = seven(0),
       legendary = seven(0),
@@ -344,7 +481,9 @@ globalThis.Planner = (() => {
       gear[i] = count(1, name) * 2 + (names[0][2] === name ? 3 : 0) + (i === 2 ? 0 : gain);
     });
     const c = p.conditions;
-    const ranks = Object.fromEntries(Object.entries(p.perks).map(([id, r]) => [cards.get(id).n[0], r]));
+    const ranks = Object.fromEntries(Object.entries(p.perks)
+      .filter(([id]) => available(p, cards.get(id)))
+      .map(([id, r]) => [cards.get(id).n[0], r]));
     const teammates = p.team ? Math.max(p.team === 2 || c.ghoul ? 1 : 0, c.teammates) : 0;
     const hasArmor = p.armor === 'P' || p.gear.slice(1).some((g) => g.item || g.name.trim() || g.stars.some(Boolean));
     const bare = !hasArmor && !!c.unarmored;
@@ -353,22 +492,23 @@ globalThis.Planner = (() => {
     const under = style && p.armor !== 'P' ? style.stats : seven(0);
     const resist = style && p.armor !== 'P' ? lining.res : Array(6).fill(0);
     const equipment = gearStats(p, names, ranks, resist);
+    const rads = (100 - p.hp) * 10;
+    // AbPerkRadicool (00393F7B) compares RAD strictly above each threshold.
+    const radStrength = [100, 190, 280, 370, 460].filter((x) => rads > x).length;
+    const specialPerks = [];
     const bonus = seven(0);
-    // AbPerkRadicool (00393F7B) tests Rads with strict greater-than comparisons.
-    const radStrength = [100, 190, 280, 370, 460].filter((x) => c.rads > x).length;
-    if (ranks.Radicool) bonus[0] += radStrength;
-    if (ranks['Magnetic Personality']) bonus[3] += teammates * ranks['Magnetic Personality'];
-    if (ranks['Happy-Go-Lucky'] && c.alcohol) bonus[6] += 1 + ranks['Happy-Go-Lucky'];
-    if (c.night && ranks['Night Person']) {
-      bonus[1] += 5;
-      bonus[4] += 5;
+    function specialPerk(key, affected, amount) {
+      if (!ranks[key]) return;
+      const row = attrs.map((a) => affected.includes(a) ? amount : 0);
+      row.forEach((v, i) => (bonus[i] += v));
+      specialPerks.push({ key, row });
     }
-    if (!c.night && ranks['Solar Powered']) {
-      bonus[0] += 5;
-      bonus[2] += 5;
-    }
-    if (teammates && c.ghoul && ranks['United Ordeal'])
-      bonus.forEach((_, i) => (bonus[i] += ranks['United Ordeal']));
+    specialPerk('Radicool', 'S', radStrength);
+    specialPerk('Magnetic Personality', 'C', teammates * ranks['Magnetic Personality']);
+    specialPerk('Happy-Go-Lucky', 'L', c.alcohol ? 1 + ranks['Happy-Go-Lucky'] : 0);
+    specialPerk('Night Person', 'PI', c.night ? 5 : 0);
+    specialPerk('Solar Powered', 'SE', c.night ? 0 : 5);
+    specialPerk('United Ordeal', attrs, teammates && c.ghoul ? ranks['United Ordeal'] : 0);
     if (c.cloaked) {
       gear[1] += count(0, 'Nocturnal') * 4;
       gear[5] += count(0, 'Nocturnal') * 4;
@@ -376,6 +516,7 @@ globalThis.Planner = (() => {
     if (names[0][2] === 'Barbarian') gear[0] += c.kills;
     const { active, boost, scale } = diet(p);
     const penalty = 1 - (p.perks[freak] || 0) * 0.25;
+    const boosted = { 'Herd Mentality': 3, 'Egg Head': 8, 'Eagle Eyes': 5, 'Bird Bones': 5 };
     for (const n of active) {
       const delta =
         n === 'Herd Mentality'
@@ -383,7 +524,9 @@ globalThis.Planner = (() => {
           : mutStats[n] || {};
       attrs.forEach((a, i) => {
         const v = delta[a] || 0;
-        mutation[i] += v * (v > 0 ? boost : penalty);
+        // Mutation_Check_UseSuperVersion (0046793B) selects fixed magnitudes in each spell.
+        if (v > 0 && boost > 1) mutation[i] += boosted[n];
+        else mutation[i] += v > 0 ? v : v * penalty;
       });
     }
     const benefits = {};
@@ -401,10 +544,11 @@ globalThis.Planner = (() => {
       (b, i) => b + legendary[i] + under[i] + equipment.stats[i] + bonus[i] + gear[i] + mutation[i] + food[i] + p.extra[i],
     );
     const rank = p.perks[savvy] || 0;
-    const need = matrix[Number(lucky)][rank][lb];
     const ok = !wrong.length && !locked.length && !over.some(Boolean) && slots <= allowed && left >= 0;
-    return {
+    const result = {
       spent,
+      rads,
+      specialPerks,
       equipment,
       style,
       lining,
@@ -440,12 +584,14 @@ globalThis.Planner = (() => {
       step,
       gain,
       rank,
-      need,
-      short: need == null ? null : Math.max(0, need - total[6]),
+      ...critical(lucky, rank, lb, total[6]),
     };
+    result.vitals = vitals(p, result, active, boost, penalty);
+    return result;
   }
   return {
     empty,
+    critical, curve, scaled, diseaseSensitive, perkValue,
     items, attachments, itemStats, slotFor, slotKeys, equip, setItem, interpolate, atLevel, packChoices,
     ranges,
     compute,

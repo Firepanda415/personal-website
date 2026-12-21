@@ -1625,3 +1625,111 @@ dialog .choices {
   .piece { padding: 10px; }
   .gear-head { padding: 9px 10px; }
 }
+.effective {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--ac);
+  font-size: .85rem;
+  margin-top: 4px;
+}
+.effective b {
+  font: bold 1.12rem var(--mono);
+}
+.vital-bar {
+  display: grid;
+  grid-template-columns: minmax(165px, 1.65fr) 1fr 1.15fr 6fr;
+  align-items: center;
+  background: #153f46;
+  color: white;
+  gap: 12px;
+  padding: 12px 17px;
+}
+.vital-bar small, .vital-bar strong {
+  display: block;
+}
+.vital-bar small, .vital-bar strong span {
+  color: #cfdfdc;
+}
+.vital-bar strong {
+  margin-top: 2px;
+  font: bold 1.15rem var(--mono);
+}
+.vital-bar > div:nth-child(2) strong {
+  color: var(--gold);
+}
+.vital-bar strong span {
+  font-size: .94rem;
+}
+.hp-track {
+  height: 4px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #c96554;
+  margin-top: 5px;
+}
+.hp-track i {
+  height: 100%;
+  display: block;
+  background: #82e4bd;
+}
+.resist-strip {
+  padding-left: 18px;
+  border-left: 1px solid #ffffff4d;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.vital-table td {
+  white-space: nowrap;
+}
+.vital-table tr > th:first-child {
+  position: sticky;
+  left: 0;
+}
+.critical-panel {
+  overflow-wrap: anywhere;
+}
+.crit-source {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .9rem;
+  margin: 6px 0 12px;
+}
+.crit-source b {
+  color: var(--teal);
+}
+.crit-source .demo, .result.demo {
+  color: #764e08;
+  background: #fff0c9;
+}
+.crit-source .demo {
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+@media (max-width: 950px) {
+  .vital-bar {
+    grid-template-columns: minmax(152px, 1.65fr) 1fr 1.15fr;
+  }
+  .resist-strip {
+    grid-column: 1 / -1;
+    padding: 10px 0 0;
+    border: 0;
+    border-top: 1px solid #ffffff40;
+  }
+}
+@media (max-width: 570px) {
+  .vital-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+  }
+  .hp-preview { grid-column: 1 / -1; }
+  .resist-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .effective b { font-size: 1rem; }
+  .vital-table th, .vital-table td { font-size: .85rem; }
+}
