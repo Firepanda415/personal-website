@@ -49,7 +49,7 @@ globalThis.Planner = (() => {
     kills: [0, 10],
     stacks: [0, 30],
     storm: [0, 20],
-    projectiles: [1, 30],
+    projectiles: [0, 30],
     hits: [0, 1000],
     limbs: [0, 20],
     bleed: [0, 1],
@@ -60,6 +60,114 @@ globalThis.Planner = (() => {
     gun: [0, 3],
   };
   const conditions = () => Object.fromEntries(Object.entries(ranges).map(([k, [min, , v = min]]) => [k, v]));
+  const items = index(data.items);
+  const attachments = data.attachments;
+  const blankPiece = () => ({ name: '', stars: ['', '', '', ''], item: '', level: 0, attachments: {} });
+  const outfit = () => Array.from({ length: 6 }, blankPiece);
+  const packChoices = ['', 'grocer', 'chemist', 'capacity'];
+  const slotKeys = ['W0', 'W1', 'A1', 'A2', 'A3', 'A4', 'A5', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6'];
+  // gear[0] and gear[1..5] are the active pieces consumed by the existing perk and comparison views.
+  function slotFor(p, key) {
+    const weapon = key[0] === 'W';
+    const part = weapon ? 0 : Number(key[1]);
+    const active = weapon ? p.primary === Number(key[1]) : p.armor === key[0];
+    const kind = weapon ? (active ? p.weapon : p.secondary) : key[0];
+    const piece = part === 6 ? p.helmet : (active ? p.gear : p.reserve)[part];
+    return { active, part, kind, piece };
+  }
+  function equip(p, field, value) {
+    if (p[field] === value) return;
+    const swap = (j) => ([p.gear[j], p.reserve[j]] = [p.reserve[j], p.gear[j]]);
+    if (field === 'primary') {
+      swap(0);
+      [p.weapon, p.secondary] = [p.secondary, p.weapon];
+    } else {
+      for (let j = 1; j <= 5; j++) swap(j);
+    }
+    p[field] = value;
+  }
+  function setItem(piece, id) {
+    if (piece.item === id) return;
+    piece.item = id;
+    piece.level = items.get(id)?.levels.at(-1) ?? 0;
+    piece.attachments = {};
+  }
+  function interpolate(pts, x) {
+    if (x <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i++) {
+      const [b, y] = pts[i], [a, v] = pts[i - 1];
+      if (x <= b) return v + ((y - v) * (x - a)) / (b - a);
+    }
+    return pts.at(-1)[1];
+  }
+  const atLevel = (v, level) =>
+    typeof v === 'string' ? interpolate(data.itemCurves[v], level) : v;
+  // See README, Equipment estimates. OMOD percentages use the same unmodified base.
+  function itemStats(piece) {
+    const item = items.get(piece.item);
+    if (!item) return {};
+    const base = {}, scale = {}, add = {};
+    for (const [k, v] of Object.entries(item.base)) base[k] = atLevel(v, piece.level);
+    const installed = Object.keys(item.slots).map((slot) => attachments[piece.attachments[slot]]);
+    for (const mod of [...installed, ...piece.stars.map((id) => mods.get(id))]) {
+      for (const [k, op, raw] of mod?.fx || []) {
+        const v = atLevel(raw, piece.level);
+        if (op === 0) base[k] = v;
+        else {
+          const target = op === 1 ? scale : add;
+          target[k] = (target[k] || 0) + v;
+        }
+      }
+    }
+    const result = {};
+    for (const k of new Set([...Object.keys(base), ...Object.keys(add)])) {
+      result[k] = (base[k] || 0) * (1 + (scale[k] || 0)) + (add[k] || 0);
+    }
+    for (const key of ['weight', 'apCost', 'mag', 'consumption', 'shots', 'range', 'maxRange']) {
+      if (key in result) result[key] = Math.max(0, result[key]);
+    }
+    if (!item.part) {
+      result.weight *= 1 + (result.weightMult || 0);
+      for (let j = 0; j < 6; j++) {
+        const k = 'r' + j;
+        if (k in result) result[k] *= 1 + (result.damageBonus || 0);
+      }
+    }
+    return result;
+  }
+  function gearStats(p, names, ranks, lining) {
+    const armor = p.gear.slice(1);
+    if (p.armor === 'P') armor.push(p.helmet);
+    const weapon = itemStats(p.gear[0]);
+    const sum = {};
+    for (const piece of armor) {
+      for (const [k, v] of Object.entries(itemStats(piece))) sum[k] = (sum[k] || 0) + v;
+    }
+    const count = (name) => names.slice(1).filter((row) => row.includes(name)).length;
+    const pack = p.armor === 'A' ? p.backpack : '';
+    const res = lining.map((x, i) => x + (sum['r' + i] || 0));
+    for (const [i, key] of ["Pyro-Technician's", "Cryologist's", "Poisoner's", 'HazMat'].entries())
+      res[i + 2] += count(key) * 50;
+    for (const i of [0, 1]) res[i] += count('Adrenal') * p.conditions.kills * 10;
+    const stats = attrs.map((a) => (sum[a] || 0) + (weapon[a] || 0));
+    const fdc = 20 * count("Thru-hiker's"), ammo = 20 * count('Belted');
+    const reduction = (base, name) => Math.min(90, base + 45 * (ranks[name] || 0));
+    const weights = [
+      pack === 'grocer' ? 90 : reduction(fdc, 'Thru-hiker'),
+      pack === 'chemist' ? 90 : reduction(fdc, 'Traveling Pharmacy'),
+      Math.min(90, 20 * count("Arms Keeper's") + [0, 50, 75][ranks['Arms Keeper'] || 0]),
+      reduction(ammo, 'Bandolier'),
+      reduction(ammo, 'Batteries Included'),
+    ];
+    return {
+      weapon, stats, res, weights,
+      ap: (sum.ap || 0) + count('Active') * 20,
+      hp: (sum.hp || 0) + count('Healthy') * 20,
+      regen: (sum.regen || 0) + count('Powered') * 5,
+      carry: (sum.carry || 0) + (pack === 'capacity' ? 60 : 0),
+      emergency: sum.emergency && p.hp <= 20 ? sum.emergency : 0,
+    };
+  }
   const empty = () => ({
     conditions: conditions(),
     name: '',
@@ -73,7 +181,12 @@ globalThis.Planner = (() => {
     style: '',
     lining: 'Standard',
     weapon: 'R',
-    gear: Array.from({ length: 6 }, () => ({ name: '', stars: ['', '', '', ''] })),
+    primary: 0,
+    secondary: 'R',
+    gear: outfit(),
+    reserve: outfit(),
+    helmet: blankPiece(),
+    backpack: '',
     hp: 100,
     team: 0,
     extra: seven(0),
@@ -81,7 +194,6 @@ globalThis.Planner = (() => {
     food: [],
     notes: '',
   });
-  const group = (p, j) => (j === 0 ? p.weapon : p.armor);
   function available(p, c) {
     return !c.f || c.f === p.form;
   }
@@ -115,7 +227,7 @@ globalThis.Planner = (() => {
     check(p.perks && typeof p.perks === 'object' && !Array.isArray(p.perks));
     const q = empty();
     for (const k of Object.keys(q))
-      if (!['perks', 'gear', 'conditions'].includes(k) && Object.hasOwn(p, k)) q[k] = p[k];
+      if (!['perks', 'gear', 'reserve', 'helmet', 'conditions'].includes(k) && Object.hasOwn(p, k)) q[k] = p[k];
     check(q.style === '' || data.styles.some((x) => x.id === q.style));
     check(data.linings.some((x) => x.id === q.lining));
     if (p.conditions !== undefined) {
@@ -132,20 +244,27 @@ globalThis.Planner = (() => {
     }
     check(Object.keys(q.perks).filter((id) => cards.get(id).g).length <= 6);
     check(unique(p.food, foods) && unique(p.mutations, mutations));
-    check(
-      vector(
-        p.gear,
-        6,
-        (piece, j) =>
-          piece &&
-          string(piece.name, 80) &&
-          vector(piece.stars, 4, (id, t) => {
-            const mod = mods.get(id);
-            return id === '' || (mod && mod.t === t + 1 && mod.k.includes(group(p, j)));
-          }),
-      ),
-    );
-    q.gear = p.gear.map((x) => ({ name: x.name, stars: x.stars }));
+    check(int(q.primary, 0, 1) && ['R', 'M'].includes(q.secondary) && packChoices.includes(q.backpack));
+    function readPiece(piece, kind, part) {
+      check(piece && string(piece.name, 80) && vector(piece.stars, 4, (id, t) => {
+        const mod = mods.get(id);
+        return id === '' || (part !== 6 && mod && mod.t === t + 1 && mod.k.includes(kind));
+      }));
+      const { item = '', level = 0, attachments = {} } = piece;
+      const base = items.get(item);
+      check(item === '' ? level === 0 : base && base.k === kind && base.part === part && base.levels.includes(level));
+      check(attachments && typeof attachments === 'object' && !Array.isArray(attachments));
+      for (const [slot, id] of Object.entries(attachments))
+        check(base && Object.hasOwn(base.slots, slot) && base.slots[slot].includes(id));
+      return { name: piece.name, stars: piece.stars, item, level, attachments };
+    }
+    function readSet(list, weapon, armor) {
+      check(Array.isArray(list) && list.length === 6);
+      return list.map((piece, i) => readPiece(piece, i === 0 ? weapon : armor, i));
+    }
+    q.gear = readSet(p.gear, q.weapon, q.armor);
+    q.reserve = readSet(p.reserve === undefined ? q.reserve : p.reserve, q.secondary, q.armor === 'A' ? 'P' : 'A');
+    q.helmet = readPiece(p.helmet === undefined ? q.helmet : p.helmet, 'P', 6);
     check(!conflicts(q));
     return q;
   }
@@ -155,7 +274,7 @@ globalThis.Planner = (() => {
   }
   function encode(plans, active) {
     return JSON.stringify(
-      { format: 'fallout76-planner', schema: 1, game: data.version, active, plans },
+      { format: 'fallout76-planner', schema: 2, game: data.version, active, plans },
       null,
       2,
     );
@@ -164,7 +283,7 @@ globalThis.Planner = (() => {
     const file = JSON.parse(json);
     check(
       file?.format === 'fallout76-planner' &&
-        file.schema === 1 &&
+        [1, 2].includes(file.schema) &&
         Array.isArray(file.plans) &&
         file.plans.length <= 50 &&
         int(file.active, 0, file.plans.length - 1) &&
@@ -227,12 +346,13 @@ globalThis.Planner = (() => {
     const c = p.conditions;
     const ranks = Object.fromEntries(Object.entries(p.perks).map(([id, r]) => [cards.get(id).n[0], r]));
     const teammates = p.team ? Math.max(p.team === 2 || c.ghoul ? 1 : 0, c.teammates) : 0;
-    const hasArmor = p.armor === 'P' || p.gear.slice(1).some((g) => g.name.trim() || g.stars.some(Boolean));
+    const hasArmor = p.armor === 'P' || p.gear.slice(1).some((g) => g.item || g.name.trim() || g.stars.some(Boolean));
     const bare = !hasArmor && !!c.unarmored;
     const style = data.styles.find((x) => x.id === p.style);
     const lining = data.linings.find((x) => x.id === p.lining);
     const under = style && p.armor !== 'P' ? style.stats : seven(0);
     const resist = style && p.armor !== 'P' ? lining.res : Array(6).fill(0);
+    const equipment = gearStats(p, names, ranks, resist);
     const bonus = seven(0);
     // AbPerkRadicool (00393F7B) tests Rads with strict greater-than comparisons.
     const radStrength = [100, 190, 280, 370, 460].filter((x) => c.rads > x).length;
@@ -278,13 +398,14 @@ globalThis.Planner = (() => {
     }
     attrs.forEach((a, i) => (food[i] = benefits[a]?.amount || 0));
     const total = base.map(
-      (b, i) => b + legendary[i] + under[i] + bonus[i] + gear[i] + mutation[i] + food[i] + p.extra[i],
+      (b, i) => b + legendary[i] + under[i] + equipment.stats[i] + bonus[i] + gear[i] + mutation[i] + food[i] + p.extra[i],
     );
     const rank = p.perks[savvy] || 0;
     const need = matrix[Number(lucky)][rank][lb];
     const ok = !wrong.length && !locked.length && !over.some(Boolean) && slots <= allowed && left >= 0;
     return {
       spent,
+      equipment,
       style,
       lining,
       under,
@@ -325,6 +446,7 @@ globalThis.Planner = (() => {
   }
   return {
     empty,
+    items, attachments, itemStats, slotFor, slotKeys, equip, setItem, interpolate, atLevel, packChoices,
     ranges,
     compute,
     encode,
@@ -335,7 +457,6 @@ globalThis.Planner = (() => {
     foods,
     mods,
     mutations,
-    group,
     diet,
     matrix,
     conflicts,

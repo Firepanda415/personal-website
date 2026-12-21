@@ -11,6 +11,7 @@
     search = '',
     only = false,
     compare = 0,
+    defaultBuild = null,
     foodQ = '',
     foodType = '',
     dirty = false,
@@ -103,12 +104,14 @@
   }
   function toolbar(p, m) {
     const planOptions = plans.map((s, i) => [i, name(s, i)]);
+    const startup = plans.length > 1 ? select('startup',
+      [[-1, t('保存时的当前方案', 'Current at save')], ...planOptions], plans.indexOf(defaultBuild), t('读取时打开', 'Open on load')) : '';
     return `<div class="planline"><div class="cluster">
  ${plans.length > 1 ? select('plan', planOptions, active, t('切换', 'Switch')) : ''}
  <input class="title" maxlength="72" data-field="name" aria-label="${t('方案名称', 'Build name')}" value="${esc(p.name)}" placeholder="${t('未命名方案', 'Untitled build')}">
  ${button('new', t('新建', 'New'), 'mini', 'plus')}${button('clone', '', 'mini', 'copy', t('复制方案', 'Duplicate build'))}
  ${button('remove', '', 'mini', 'trash', t('删除当前方案', 'Delete build'))}</div>
- <div class="cluster">${input('level', p.level, 1, 32767, t('等级', 'Level'))}
+ <div class="cluster">${startup}${input('level', p.level, 1, 32767, t('等级', 'Level'))}
  ${select(
    'form',
    [
@@ -249,7 +252,7 @@
       ])}
       ${group(t('层数与命中', 'Stacks & hits'), [amount('stacks', '猛攻层数', 'Onslaught'), amount('storm', '子弹风暴层数', 'Bullet Storm'), amount('kills', '连杀层数', 'Kill streak'), amount('hits', '松肉锤命中次数', 'Tenderizer hits'), toggle('close', '近距离', 'Close range')])}
       ${group(t('目标状态', 'Target conditions'), [amount('limbs', '致残部位数', 'Crippled limbs'), toggle('bleed', '流血', 'Bleeding'), toggle('fire', '燃烧', 'Burning'), toggle('poison', '中毒', 'Poisoned'), toggle('frost', '冰冻减速', 'Cryo slow')])}
-      </div><p class="fine">${t('试算「蛮人戈南」的无甲加成时，清空五个普通护甲部位的名称和词条，再勾选「无甲」。内衣可单独穿。「铁拳」使用游戏面板上的总伤害抗性，已包含内衬与卡片。', 'For Barbarian’s double bonus, clear the five body armor slots and check Unarmored. Underarmor can stay on. For Iron Fist, enter the total DR shown in game, including lining and perks.')}</p>
+      </div><p class="fine">${t('总伤害抗性、单次 AP 和弹丸数填 0 时使用装备估值，填入游戏面板数值可覆盖。无甲加成要求普通护甲五个部位均为空。', 'Set DR, AP cost or projectiles to 0 to use gear estimates. Enter a measured total to override it. Unarmored requires five empty body armor slots.')}</p>
       </div></details>`;
   }
   const resistNames = () =>
@@ -259,7 +262,7 @@
     );
   const formatVector = (v, labels) =>
     v
-      .map((x, i) => (x ? labels[i] + ' +' + x : ''))
+      .map((x, i) => (x ? labels[i] + ' ' + signed(x) : ''))
       .filter(Boolean)
       .join(' · ');
   const special = (v) =>
@@ -296,7 +299,7 @@
   }
   function modLabel(id, v) {
     const mod = P.mods.get(id);
-    return `<b>${text(mod)}</b><span class="detail">${esc(mod.d[zh ? 1 : 0])}</span>${resultLine(v.mod(mod))}`;
+    return `<b>${text(mod)}</b><span class="detail">${esc(mod.d[zh ? 1 : 0])}</span>${resultLine(v?.mod(mod))}`;
   }
   function cardEffects(p, m, b, other) {
     const builds = [[p, effects(p, m), active]];
@@ -544,45 +547,160 @@
         .join('') ||
       `<p class="hint">${t('没有匹配的卡片。试试清空搜索或切换类别。', 'No matches. Clear the search or try a different category.')}</p>`;
   }
+  const armorName = (type) => type === 'A' ? t('普通护甲', 'Body armor') : t('动力装甲', 'Power armor');
+  const weaponName = (i) => t('武器 ', 'Weapon ') + (Number(i) + 1);
+  const slotName = (key) => key[0] === 'W' ? weaponName(key[1])
+    : armorName(key[0]) + ' · ' + (parts()[+key[1]] || t('头盔', 'Helmet'));
+  const packName = (id) => ({
+    '': t('无改件', 'No mod'), chemist: t('药店', "Chemist’s"),
+    grocer: t('食品店', "Grocer’s"), capacity: t('高容量', 'High capacity'),
+  })[id];
+  const modSlots = {
+    size: ['规格', 'Size'], material: ['材质', 'Material'], lining: ['内衬与配件', 'Lining & misc'],
+    system: ['部件改装', 'Modification'], lamp: ['头灯', 'Headlamp'],
+    receiver: ['机匣', 'Receiver'], barrel: ['枪管', 'Barrel'], stock: ['枪托 / 握把', 'Stock / grip'],
+    mag: ['弹匣', 'Magazine'], muzzle: ['枪口', 'Muzzle'], sight: ['瞄具', 'Sight'],
+    bolt: ['枪机', 'Bolt'], ammo: ['弹药', 'Ammo'], grip: ['握把', 'Grip'],
+    blade: ['刀刃', 'Blade'], upgrade: ['升级', 'Upgrade'],
+  };
+  const modStats = {
+    weight: ['重量', 'Weight'], apCost: ['单次 AP', 'AP cost'], mag: ['容量', 'Capacity'],
+    consumption: ['耗弹', 'Ammo per shot'], shots: ['弹丸', 'Projectiles'], damageBonus: ['伤害加成', 'Damage bonus'],
+    speed: ['攻速倍率', 'Speed ×'], crit: ['暴击倍率', 'Crit ×'], reload: ['装填倍率', 'Reload ×'],
+    range: ['射程起点', 'Range start'], maxRange: ['射程终点', 'Range end'],
+    reach: ['攻击距离', 'Reach'], delay: ['攻击间隔 (s)', 'Delay (s)'],
+    ap: ['AP 上限', 'Max AP'], hp: ['HP 上限', 'Max HP'], carry: ['负重上限', 'Carry capacity'],
+    regen: ['AP 恢复', 'AP regen'], blast: ['爆炸伤害', 'Blast damage taken'],
+    unarmed: ['徒手伤害', 'Unarmed damage'], reflect: ['反弹近战伤害', 'Melee reflect'],
+    chems: ['药效时间', 'Chem duration'], sprint: ['冲刺速度', 'Sprint speed'],
+    powerCost: ['强力攻击消耗', 'Power attack cost'], scorched: ['对辐尸人伤害', 'Scorched damage'],
+    sneak: ['暗处潜行', 'Shadow stealth'],
+    penetration: ['穿甲', 'Armor penetration'], block: ['格挡', 'Block'],
+    limb: ['肢体伤害', 'Limb damage'], limbResist: ['肢体抗性', 'Limb resist'],
+    sprintCost: ['冲刺 AP 消耗', 'Sprint AP cost'], sprintDrain: ['冲刺消耗', 'Sprint drain'],
+    sneakDmg: ['潜行伤害', 'Sneak damage'], thrown: ['投掷伤害', 'Thrown damage'],
+    fall: ['坠落伤害', 'Fall damage'], meleePen: ['近战穿甲', 'Melee penetration'],
+    brawl: ['徒手加成', 'Unarmed bonus'], fistEnergy: ['徒手能量伤害', 'Unarmed energy damage'],
+    stability: ['稳定性', 'Stability'], jump: ['跳跃高度', 'Jump height'],
+    scope: ['开镜稳定性', 'Scoped stability'], hip: ['腰射稳定性', 'Hip-fire stability'],
+    quiet: ['消音', 'Noise reduction'], coreRate: ['核心消耗', 'Core drain'],
+    addiction: ['成瘾几率', 'Addiction chance'], emergency: ['低血量时所受伤害', 'Damage taken at low HP'],
+  };
+  const statName = (k) => modStats[k] ? t(...modStats[k]) : k;
+  const weightNames = () => t(['食物饮料', '药品', '武器', '实弹', '能量弹药'],
+    ['Food & drink', 'Chems', 'Weapons', 'Ballistic', 'Energy ammo']);
+  function pieceStats(piece) {
+    const item = P.items.get(piece.item);
+    if (!item) return '';
+    const values = P.itemStats(piece);
+    const base = (k) => P.atLevel(item.base[k] ?? 0, piece.level);
+    const typed = resistNames().map((_, j) => values['r' + j] || 0);
+    const lines = [];
+    if (typed.some(Boolean)) lines.push((item.part ? t('抗性', 'Resist') : t('伤害', 'Damage')) +
+      ' · ' + typed.map((n, j) => n ? resistNames()[j] + ' ' + num(n) : '').filter(Boolean).join(' / '));
+    const installed = Object.keys(item.slots).map((slot) => P.attachments[piece.attachments[slot]]);
+    const changed = new Set([...installed, ...piece.stars.map((id) => P.mods.get(id))]
+      .flatMap((mod) => (mod?.fx || []).map(([k]) => k)));
+    for (const key of new Set(['apCost', 'mag', 'weight', ...changed])) {
+      if (/^r\d$/.test(key) || key === 'weightMult' || !(key in values)) continue;
+      const n = values[key];
+      if (!n && !base(key)) continue;
+      const fraction = ['chems', 'powerCost', 'damageBonus', 'sneak', 'block', 'fall', 'sprintCost',
+        'meleePen', 'brawl', 'stability', 'jump', 'scope', 'hip', 'quiet', 'coreRate'].includes(key);
+      let display = key in item.base ? num(n) : signed(n * (fraction ? 100 : 1));
+      if (fraction || ['blast', 'sprint', 'reflect', 'scorched', 'penetration', 'limb', 'limbResist',
+        'sprintDrain', 'sneakDmg', 'thrown', 'addiction', 'emergency'].includes(key)) display += '%';
+      if (['range', 'maxRange'].includes(key) && base(key))
+        display = signed((n / base(key) - 1) * 100) + '%';
+      lines.push(statName(key) + ' ' + display);
+    }
+    return lines.join(' · ');
+  }
+  function equipmentSummary(p, m) {
+    const g = m.equipment;
+    const main = p.gear[0];
+    const additions = [
+      special(g.stats),
+      g.emergency ? t('紧急模式 · 所受伤害 −50%，移动速度 +25%', 'Emergency Protocols · Damage taken −50%, move speed +25%') : '',
+    ].filter(Boolean).join(' · ');
+    const values = ['carry', 'ap', 'hp', 'regen'].map((k) => [statName(k), signed(g[k])]);
+    return `<div class="gear-totals">
+      <div class="totals-title"><b>${armorName(p.armor)} · ${weaponName(p.primary)}</b>
+        <span>${t('装备加成', 'Gear bonuses')}</span></div>
+      ${values.map(([k, x]) => `<div><small>${k}</small><strong>${x}</strong></div>`).join('')}
+      <div class="armor-res"><small>${t('护甲与内衬抗性', 'Armor & lining')}</small><b>${resist(g.res) || '0'}</b></div>
+      ${main.item ? `<div class="weight-strip"><b>${text(P.items.get(main.item))}</b><span>${pieceStats(main)}</span></div>` : ''}
+      ${additions ? `<div class="weight-strip"><b>${t('生效改件', 'Active mods')}</b>${additions}</div>` : ''}
+      <div class="weight-strip"><b>${t('随身减重', 'Weight reduction')}</b>
+      ${weightNames().map((k, i) => `<span>${k} <b>${g.weights[i]}%</b></span>`).join('')}</div>
+    </div>`;
+  }
+  function attachmentsFor(key, piece, item) {
+    const controls = Object.entries(modSlots).filter(([slot]) => item.slots[slot]).map(([slot, labels]) => {
+      const list = item.slots[slot].map((id) => [id, text(P.attachments[id])]);
+      const id = piece.attachments[slot];
+      const mod = P.attachments[id];
+      const desc = mod?.fx.some(([k]) => k === 'emergency')
+        ? t('生命不高于 20% 时，受到伤害 −50%，移动速度 +25%。', 'At 20% HP or less, damage taken drops 50% and move speed rises 25%.')
+        : mod?.d?.[zh ? 1 : 0];
+      return `<div>${select('attachment:' + key + ':' + slot,
+        [['', t('未改装', 'Unmodified')], ...list], id || '', t(...labels))}
+        ${desc ? `<small>${esc(desc)}</small>` : ''}</div>`;
+    });
+    if (!controls.length) return `<small>${t('此装备暂无可选改件。', 'No mods listed for this item.')}</small>`;
+    const installed = Object.keys(modSlots).filter((slot) => piece.attachments[slot])
+      .map((slot) => text(P.attachments[piece.attachments[slot]]));
+    return `<details class="gear-mods" data-expand="${key}"><summary>${t('改件', 'Mods')} · ${installed.length}/${controls.length}
+      <span>${installed.join(' / ') || t('选择改件', 'Select mods')}</span></summary>
+      <div class="mod-fields">${controls.join('')}</div></details>`;
+  }
+  function gearPiece(p, key, v) {
+    const { piece, kind, part, active } = P.slotFor(p, key);
+    const item = P.items.get(piece.item);
+    const label = slotName(key);
+    const choices = D.items.filter((x) => x.k === kind && x.part === part)
+      .sort((a, b) => a.n[zh ? 1 : 0].localeCompare(b.n[zh ? 1 : 0], zh ? 'zh' : 'en'));
+    const base = select('item:' + key, [['', t('选择装备', 'Select item')], ...choices.map((x) => [x.id, text(x)])],
+      piece.item, part ? parts()[part] || t('头盔', 'Helmet') : t('武器', 'Weapon'));
+    const level = item ? select('levelOf:' + key, item.levels.map((n) => [n, n]), piece.level, t('等级', 'Level')) : '';
+    const type = !part ? select('type:' + key, [['R', t('远程', 'Ranged')], ['M', t('近战', 'Melee')]], kind, t('类型', 'Type')) : '';
+    const stars = piece.stars.map((id, i) => {
+      const x = P.mods.get(id);
+      return button('slot:' + key + ':' + i,
+        `<small>${'★'.repeat(i + 1)}</small><b>${x ? text(x) : t('＋ 选择', '＋ Add')}</b>`,
+        'slot ' + (x ? 'set' : ''), '', label + ' ' + (i + 1) + '★ ' + (x ? x.n[zh ? 1 : 0] + ' · ' + x.d[zh ? 1 : 0] : t('选择', 'Add')));
+    });
+    const details = piece.stars.filter(Boolean).map((id) => `<div>${modLabel(id, active ? v : null)}</div>`);
+    return `<div class="piece" data-piece="${key}">
+      <div class="gear-fields">${type}${base}${level}
+      <input data-field="piece:${key}" value="${esc(piece.name)}" maxlength="80" aria-label="${label} ${t('自定义名', 'Nickname')}" placeholder="${t('自定义名', 'Nickname')}"></div>
+      ${part === 6 ? '' : `<div class="stars">${stars.join('')}</div>`}
+      ${details.length ? `<details class="effect-list" data-expand="stars${key}"><summary>${t('词条效果', 'Effect details')}</summary>${details.join('')}</details>` : ''}
+      ${item ? attachmentsFor(key, piece, item) + `<p class="piece-stats">${pieceStats(piece)}</p>` : ''}
+    </div>`;
+  }
   function gearPage(p, m, v) {
-    const head = `<div class="cluster">${select(
-      'weapon',
-      [
-        ['R', t('远程', 'Ranged')],
-        ['M', t('近战', 'Melee')],
-      ],
-      p.weapon,
-      t('武器', 'Weapon'),
-    )}
- ${select(
-   'armor',
-   [
-     ['A', t('普通护甲', 'Body armor')],
-     ['P', t('动力装甲', 'Power armor')],
-   ],
-   p.armor,
-   t('防具', 'Armor'),
- )}</div>`;
-    const grid = p.gear
-      .map(
-        (
-          piece,
-          j,
-        ) => `<div class="gearline"><label><b>${parts()[j]}</b><input value="${esc(piece.name)}" data-field="piece:${j}" maxlength="80" placeholder="${t('装备名（可选）', 'Optional name')}"></label>
- ${piece.stars.map((id, i) => button('slot:' + j + ':' + i, `<small>${'★'.repeat(i + 1)}</small>${id ? modLabel(id, v) : t('＋ 选择', '＋ Add')}`, 'slot ' + (id ? 'set' : ''), '', parts()[j] + ' ' + (i + 1) + '★ ' + (id ? alt(P.mods.get(id)) : ' '))).join('')}</div>`,
-      )
-      .join('');
-    return (
-      section(
-        t('装备与词条', 'Legendary gear'),
-        `<div class="pad"><p class="hint">${t('点星级选词条。可直接规划第四星，实际安装需要三星底材。按大类筛选，具体装备限制请在游戏内确认。', 'Select a slot to plan an effect. A fourth star requires a three-star item in game. Check item-specific restrictions in game.')}</p>
- ${grid}<div class="actions">${button('copyarmor', t('将躯干词条复制到四肢', 'Apply chest effects to limbs'), 'mini', 'copy')}
- ${button('cleargear', t('清空词条', 'Clear effects'), 'mini')}</div></div>`,
-        head,
-      ) +
-      underarmor(p, m) +
-      summary(p, m)
-    );
+    const column = (key) => {
+      const armor = typeof key === 'string', field = armor ? 'armor' : 'primary';
+      const active = p[field] === key;
+      const title = armor ? armorName(key) : weaponName(key);
+      const caption = armor ? t('默认护甲', 'Default armor') : t('主武器', 'Primary');
+      const radio = `<label class="gear-radio"><input name="${field}" type="radio" data-field="${field}" value="${key}" ${active ? 'checked' : ''}>${caption}</label>`;
+      const pieces = armor ? [1, 2, 3, 4, 5].map((n) => gearPiece(p, key + n, v)).join('') : gearPiece(p, 'W' + key, v);
+      const extra = key === 'P' ? gearPiece(p, 'P6', v) : key === 'A'
+        ? `<div class="piece pack">${select('backpack', P.packChoices.map((id, i) => [id, packName(id) + ['', t(' · 食物饮料 −90%', ' · Food & drink −90%'), t(' · 药品 −90%', ' · Chems −90%'), t(' · 负重 +60', ' · Capacity +60')][i]]), p.backpack, t('背包改件', 'Backpack mod'))}</div>` : '';
+      return `<section class="gear-col ${active ? 'equipped' : ''}">
+        <div class="gear-head"><h3>${title}</h3>${radio}</div>${pieces}${extra}
+        ${armor ? `<div class="actions">${button('copyarmor:' + key, t('躯干词条复制到四肢', 'Copy chest effects to limbs'), 'mini', 'copy')}${button('cleararmor:' + key, t('清空本套词条', 'Clear set effects'), 'link')}</div>` : ''}
+      </section>`;
+    };
+    return section(t('装备与词条', 'Gear & effects'),
+      `<div class="gear-pad">${equipmentSummary(p, m)}
+      <p class="hint">${t('两套护甲共用两把武器。只计算默认护甲和主武器。选择装备后可改装，也可以只选传奇词条。', 'Both armor sets share two weapons. Only the default armor and primary weapon count. Choose an item to fit mods, or plan legendary effects alone.')}</p>
+      <div class="gear-columns">${column(0)}${column(1)}</div>
+      <div class="gear-columns">${column('A')}${column('P')}</div>
+      <p class="fine">${t('单件预览按装备等级和已选改件估算，减重单独显示。伤害未计入战斗加成、敌人抗性或特殊弹丸。触发效果和套装奖励请在游戏内确认。穿动力装甲时，背包和内衣加成暂停。', 'Item estimates use item level and fitted mods. Carry reductions appear separately. Damage excludes combat bonuses, enemy defenses and special projectiles. Check triggered effects and set bonuses in game. Power armor disables the backpack and underarmor.')}</p></div>`,
+      button('cleargear', t('清空全部词条', 'Clear all effects'), 'mini')) + underarmor(p, m) + summary(p, m);
   }
   function summary(p, m) {
     return `<div class="summary">${[
@@ -706,7 +824,8 @@
     const lines = [
       [t('基础点数', 'Base'), m.base],
       [t('传奇卡', 'Legendary'), m.legendary],
-      [t('装备', 'Gear'), m.gear],
+      [t('传奇词条', 'Legendary effects'), m.gear],
+      [t('装备改件', 'Fitted mods'), m.equipment.stats],
       [t('内衣风格', 'Underarmor'), m.under],
       [t('条件卡', 'Conditional perks'), m.bonus],
       [t('变异', 'Mutations'), m.mutation],
@@ -742,7 +861,7 @@
       )
       .join('');
     return (
-      summary(p, m) +
+      summary(p, m) + equipmentSummary(p, m) +
       `<div class="pair stats">${section(t('属性明细', 'SPECIAL breakdown'), grid)}
  ${section(
    t('两枪一暴 · 所需运气', 'Luck for every other hit'),
@@ -801,6 +920,10 @@
         t('猛攻', 'Onslaught'),
         ...views.map((v) => v.count + '/' + v.maxStacks + (v.reverse ? t(' 反向', ' reverse') : '')),
       ],
+      [t('主武器', 'Primary'), ...[p, b].map((x) => weaponName(x.primary) + ' · ' + (x.gear[0].item ? text(P.items.get(x.gear[0].item)) : esc(x.gear[0].name)))],
+      [t('装备抗性', 'Gear resistances'), ...[m, n].map((x) => resist(x.equipment.res) || '0')],
+      ...['carry', 'ap', 'hp', 'regen'].map((k) => [statName(k), ...[m, n].map((x) => signed(x.equipment[k]))]),
+      ...weightNames().map((k, j) => [k + t('减重', ' weight reduction'), ...[m, n].map((x) => x.equipment.weights[j] + '%')]),
       [t('致残部位', 'Crippled limbs'), p.conditions.limbs, b.conditions.limbs],
       [t('负面效果', 'Impairments'), v.impaired, views[1].impaired],
       [t('暴击所需运气', 'Luck target'), m.need, n.need],
@@ -815,25 +938,38 @@
     ])
       for (const id of new Set([...p[k], ...b[k]]))
         changes.push([text(db.get(id)), p[k].includes(id) ? '✓' : '–', b[k].includes(id) ? '✓' : '–']);
-    p.gear.forEach((piece, j) => {
-      changes.push([parts()[j], esc(piece.name), esc(b.gear[j].name)]);
-      piece.stars.forEach((id, k) =>
-        changes.push([
-          parts()[j] + ' ' + (k + 1) + '★',
-          ...[id, b.gear[j].stars[k]].map((x, i) => (x ? modLabel(x, views[i]) : '–')),
-        ]),
-      );
-    });
+    changes.push([t('背包改件', 'Backpack mod'), packName(p.backpack), packName(b.backpack)]);
+    for (const key of P.slotKeys) {
+      const pair = [P.slotFor(p, key), P.slotFor(b, key)];
+      const cells = pair.map(({piece}) => piece);
+      const title = slotName(key);
+      changes.push([title, ...pair.map(({kind, piece}) => [
+        key[0] === 'W' ? (kind === 'R' ? t('远程', 'Ranged') : t('近战', 'Melee')) : '',
+        piece.item ? text(P.items.get(piece.item)) + ' · Lv.' + piece.level : '',
+        esc(piece.name),
+      ].filter(Boolean).join(' / '))]);
+      for (const [slot, labels] of Object.entries(modSlots)) {
+        const ids = cells.map((piece) => piece.attachments[slot]);
+        if (ids[0] !== ids[1])
+          changes.push([title + ' · ' + t(...labels), ...ids.map((id) => id ? text(P.attachments[id]) : '–')]);
+      }
+      changes.push([title + t('预览', ' stats'), ...cells.map(pieceStats)]);
+      cells[0].stars.forEach((id, k) => changes.push([
+        title + ' ' + (k + 1) + '★',
+        ...[id, cells[1].stars[k]].map((x, i) => x ? modLabel(x, pair[i].active ? views[i] : null) : '–'),
+      ]));
+    }
     const table = (list) =>
       `<div class="scroll"><table><thead><tr><th></th><th>${name(p, active)}</th><th>${name(b, compare)}</th></tr></thead><tbody>${list.map(([l, x, y]) => `<tr><th>${l}</th><td>${x ?? '–'}</td><td class="${x !== y ? 'hit' : ''}">${y ?? '–'}</td></tr>`).join('')}</tbody></table></div>`;
     const diff = changes.filter(([, x, y]) => x !== y);
     return `<div class="pair compare">${section(t('属性对比', 'Build stats'), table(rows), select('compare', choices, compare, t('对比', 'Compare with')))}
- ${section(t('装备、变异和饮食差异', 'Gear, mutation & food changes'), diff.length ? table(diff) : `<p class="pad">${t('传奇装备、变异和饮食相同。', 'Same legendary gear, mutations and food.')}</p>`)}</div>${cardEffects(p, m, b, n)}`;
+ ${section(t('装备、变异和饮食差异', 'Gear, mutation & food changes'), diff.length ? table(diff) : `<p class="pad">${t('装备、变异和饮食相同。', 'Same gear, mutations and food.')}</p>`)}</div>${cardEffects(p, m, b, n)}`;
   }
   function render(hpOnly = false) {
     const p = val(),
       m = P.compute(p);
     const old = ['library', 'foodList'].map((id) => $(id)?.scrollTop || 0);
+    const expanded = Array.from(document.querySelectorAll('[data-expand][open]'), (x) => x.dataset.expand);
     const wasOpen = $('conditions')?.open || false;
     if (!hpOnly) {
       header();
@@ -850,6 +986,7 @@
  <div class="endline"><span>${t('保存文件包含当前全部 ', 'Save file includes all ')}${plans.length}${t(' 套方案。刷新前请先保存。', ' builds. Save before refreshing.')}</span>
  ${button('saveone', t('仅保存本方案', 'Save current only'), 'link', 'save')}</div>`;
     if ($('conditions')) $('conditions').open = wasOpen;
+    for (const x of document.querySelectorAll('[data-expand]')) x.open = expanded.includes(x.dataset.expand);
     if (tab === 0) listCards(p, m);
     ['library', 'foodList'].forEach((id, i) => {
       if ($(id)) $(id).scrollTop = old[i];
@@ -877,13 +1014,13 @@
     );
   }
   function pick(j, k) {
-    const p = val();
+    const { piece, kind } = P.slotFor(val(), j);
     popup(
-      parts()[j] + ' · ' + '★'.repeat(+k + 1),
+      slotName(j) + ' · ' + '★'.repeat(+k + 1),
       `<div class="pad"><div class="filters"><input type="search" autofocus id="modQ" placeholder="${t('中英文搜索词条', 'Search effects')}" aria-label="${t('搜索词条', 'Find effect')}">${button('choose:' + j + ':' + k + ':', t('清除', 'Clear'), 'mini')}</div><div class="choices" id="effects"></div></div>`,
     );
     const items = D.mods
-      .filter((x) => x.k.includes(P.group(p, +j)) && x.t === +k + 1)
+      .filter((x) => x.k.includes(kind) && x.t === +k + 1)
       .sort((a, b) => a.n[0].localeCompare(b.n[0]));
     const refresh = () => {
       $('effects').innerHTML =
@@ -893,7 +1030,7 @@
             button(
               'choose:' + j + ':' + k + ':' + x.id,
               `<b>${text(x)}</b><small>${alt(x)}</small><span>${esc(x.d[zh ? 1 : 0])}</span>`,
-              'option ' + (x.id === p.gear[j].stars[k] ? 'checked' : ''),
+              'option ' + (x.id === piece.stars[k] ? 'checked' : ''),
             ),
           )
           .join('') || t('无匹配项', 'No matches');
@@ -903,7 +1040,7 @@
   }
   function download(single) {
     const p = val();
-    const blob = new Blob([P.encode(single ? [p] : plans, single ? 0 : active)], {
+    const blob = new Blob([P.encode(single ? [p] : plans, single ? 0 : defaultBuild ? plans.indexOf(defaultBuild) : active)], {
       type: 'application/json',
     });
     const a = document.createElement('a');
@@ -939,6 +1076,7 @@
       if (fresh) plans = [];
       active = plans.length + idx;
       plans.push(...batch);
+      if (fresh && batch.length > 1) defaultBuild = plans[active];
       compare = 0;
       dirty ||= files.length > 1;
       search = '';
@@ -1034,6 +1172,7 @@
         only = false;
       } else if (act === 'remove') {
         if (!ask('删除当前方案？', 'Delete this build?')) return;
+        if (defaultBuild === p) defaultBuild = null;
         plans.splice(active, 1);
         if (!plans.length) plans.push(P.empty());
         active = Math.max(0, active - 1);
@@ -1051,18 +1190,21 @@
         if (!rank(k, r)) return;
         $('picker').close();
       } else if (act === 'choose') {
-        p.gear[k].stars[b] = v;
+        P.slotFor(p, k).piece.stars[b] = v;
         $('picker').close();
-      } else if (act === 'copyarmor') {
-        if (
-          p.gear.slice(2).some((x) => x.stars.some(Boolean)) &&
-          !ask('覆盖四肢的全部词条？', 'Replace all four limb effects?')
-        )
-          return;
-        for (const piece of p.gear.slice(2)) piece.stars = [...p.gear[1].stars];
+      } else if (act === 'copyarmor' || act === 'cleararmor') {
+        const set = [1, 2, 3, 4, 5].map((j) => P.slotFor(p, k + j).piece);
+        if (act === 'cleararmor') {
+          if (!ask('清空这套护甲的词条？', 'Clear effects for this armor set?')) return;
+          set.forEach((x) => x.stars.fill(''));
+        } else {
+          if (set.slice(1).some((x) => x.stars.some(Boolean)) &&
+              !ask('覆盖四肢的全部词条？', 'Replace all four limb effects?')) return;
+          for (const piece of set.slice(1)) piece.stars = [...set[0].stars];
+        }
       } else if (act === 'cleargear') {
-        if (!ask('清空全部装备词条？', 'Clear all legendary effects?')) return;
-        p.gear.forEach((x) => x.stars.fill(''));
+        if (!ask('清空两套护甲和两把武器的词条？', 'Clear legendary effects on both armor sets and both weapons?')) return;
+        [...p.gear, ...p.reserve].forEach((x) => x.stars.fill(''));
       } else if (act === 'clear') {
         if (!ask('移除所有普通卡和传奇卡？', 'Remove all normal and legendary perks?')) return;
         p.perks = {};
@@ -1125,7 +1267,7 @@
           .forEach((th) => (th.textContent = p.name.trim() || t('方案 ', 'Build ') + (active + 1)));
     }
     if (k === 'piece') {
-      p.gear[j].name = x.value;
+      P.slotFor(p, j).piece.name = x.value;
       dirty = true;
     }
   });
@@ -1170,24 +1312,30 @@
       } else if (k === 'team') {
         p.team = number;
         if (number === 2 && !p.conditions.teammates) p.conditions.teammates = 1;
-      } else if (k === 'style' || k === 'lining') p[k] = x.value;
-      else if (k === 'armor' || k === 'weapon') {
-        const discard = [];
-        p.gear.forEach((g, i) => {
-          if ((i === 0) === (k === 'weapon'))
-            g.stars.forEach((id, n) => {
-              if (id && !P.mods.get(id).k.includes(x.value)) discard.push([g, n]);
-            });
-        });
-        if (
-          discard.length &&
-          !ask('切换会清除不兼容的词条，继续？', 'Clear incompatible effects and switch?')
-        ) {
-          x.value = p[k];
-          return;
+      } else if (k === 'startup') defaultBuild = plans[number] || null;
+      else if (['style', 'lining', 'backpack'].includes(k)) p[k] = x.value;
+      else if (k === 'armor' || k === 'primary') P.equip(p, k, k === 'armor' ? x.value : number);
+      else if (['item', 'type', 'levelOf', 'attachment'].includes(k)) {
+        const { piece, active: equipped, kind } = P.slotFor(p, j);
+        if (k === 'levelOf') piece.level = number;
+        else if (k === 'attachment') {
+          const slot = x.dataset.field.split(':')[2];
+          if (x.value) piece.attachments[slot] = x.value;
+          else delete piece.attachments[slot];
+        } else {
+          const switching = k === 'type';
+          const incompatible = (id) => switching && id && !P.mods.get(id).k.includes(x.value);
+          if ((Object.keys(piece.attachments).length || switching && (piece.item || piece.stars.some(incompatible))) &&
+              !ask('切换会清除此部位的改件和不兼容的词条。继续？', 'Switch and clear this item’s mods and incompatible effects?')) {
+            x.value = switching ? kind : piece.item;
+            return;
+          }
+          if (switching) {
+            piece.stars = piece.stars.map((id) => incompatible(id) ? '' : id);
+            p[equipped ? 'weapon' : 'secondary'] = x.value;
+          }
+          P.setItem(piece, switching ? '' : x.value);
         }
-        discard.forEach(([g, n]) => (g.stars[n] = ''));
-        p[k] = x.value;
       } else if (k === 'extra') p.extra[j] = number;
       else if (k === 'auto') {
         if (!x.checked) p.base = P.compute(p).base;
@@ -1196,6 +1344,14 @@
       dirty = true;
     }
     render();
+    if (k === 'item' && x.value) {
+      const details = document.querySelector('[data-expand="' + j + '"]');
+      if (details) details.open = true;
+    }
+    if (x.tagName === 'SELECT' || x.type === 'radio') {
+      const controls = document.querySelectorAll('[data-field="' + x.dataset.field + '"]');
+      for (const el of controls) if (el.value === x.value) el.focus({ preventScroll: true });
+    }
   });
   window.addEventListener('beforeunload', (e) => {
     if (dirty) {

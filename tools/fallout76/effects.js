@@ -2,14 +2,7 @@ globalThis.PerkEffects = (() => {
   'use strict';
   // X and Y come from Startup.ba2 CurveTables. Clamp to the end points and interpolate before display rounding.
   function curve(key, x) {
-    const pts = deckData.curves[key];
-    if (x <= pts[0][0]) return pts[0][1];
-    for (let i = 1; i < pts.length; i++) {
-      const [b, y] = pts[i],
-        [a, v] = pts[i - 1];
-      if (x <= b) return v + ((y - v) * (x - a)) / (b - a);
-    }
-    return pts.at(-1)[1];
+    return Planner.interpolate(deckData.curves[key], x);
   }
   const n = (x) => Number(x.toFixed(2));
   const attributes = ['STR', 'PER', 'END', 'CHA', 'INT', 'AGI', 'LCK'];
@@ -72,7 +65,12 @@ globalThis.PerkEffects = (() => {
     'Guerrilla Master': 5,
   };
   function view(p, m, t) {
-    const c = p.conditions,
+    const c = {
+        ...p.conditions,
+        apCost: p.conditions.apCost || n(m.equipment.weapon.apCost || 0),
+        projectiles: p.conditions.projectiles || m.equipment.weapon.shots || 1,
+        dr: p.conditions.dr || n(m.equipment.res[0]),
+      },
       pa = p.armor === 'P',
       ranged = p.weapon === 'R',
       weapon = m.weaponMods;
