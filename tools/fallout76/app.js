@@ -3,9 +3,14 @@
   const P = globalThis.Planner,
     D = globalThis.deckData,
     $ = (id) => document.getElementById(id);
+  const ammoTab = 5;
+  const ammo = {
+    source: 'RRSpike', target: 'CryoCell', amount: 1000,
+    smith: 2, duper: 3, factory: 4, whole: false, weights: {},
+  };
   let plans = [P.empty()],
     active = 0,
-    tab = 0,
+    tab = location.hash === '#ammo' ? ammoTab : 0,
     filter = '*',
     mode = 'normal',
     search = '',
@@ -48,8 +53,8 @@
     );
   const tabs = () =>
     t(
-      ['加点配卡', '传奇装备', '变异与饮食', '暴击与属性', '方案对比', '机制说明'],
-      ['Perks', 'Gear', 'Mutations & food', 'Criticals & stats', 'Compare', 'Mechanics'],
+      ['加点配卡', '传奇装备', '变异与饮食', '暴击与属性', '方案对比', '弹药转换', '机制说明'],
+      ['Perks', 'Gear', 'Mutations & food', 'Criticals & stats', 'Compare', 'Ammo converter', 'Mechanics'],
     );
   const icons = {
     plus: 'M12 5v14M5 12h14',
@@ -81,8 +86,8 @@
   }
   const select = (key, list, v, label) =>
     `<label>${label}<select data-field="${key}">${options(list, v)}</select></label>`;
-  const input = (key, v, min, max, label) =>
-    `<label>${label}<input type="number" inputmode="numeric" min="${min}" max="${max}" value="${v}" data-field="${key}"></label>`;
+  const input = (key, v, min, max, label, required = false) =>
+    `<label>${label}<input type="number" inputmode="numeric" min="${min}" max="${max}" value="${v}" data-field="${key}"${required ? ' required' : ''}></label>`;
   const msg = (value) => {
     clearTimeout(timer);
     $('toast').textContent = value;
@@ -1014,7 +1019,101 @@
     return `<div class="pair compare">${section(t('属性对比', 'Build stats'), table(rows), select('compare', choices, compare, t('对比', 'Compare with')))}
  ${section(t('装备、变异和饮食差异', 'Gear, mutation & food changes'), diff.length ? table(diff) : `<p class="pad">${t('装备、变异和饮食相同。', 'Same gear, mutations and food.')}</p>`)}</div>${cardEffects(p, m, b, n)}`;
   }
+  function ammoPage() {
+    const choices = D.ammo.map((a) => [a.id, text(a)]);
+    const rankSelect = (key, max, label) => select('ammo:' + key,
+      Array.from({ length: max + 1 }, (_, i) => [i, i ? i + '★' : t('0 · 未装备', '0 · Off')]), ammo[key], label);
+    const prices = Object.entries(D.materials).map(([key, m]) =>
+      input('price:' + key, ammo.weights[key] ?? 1, 0, 9999, text(m), true)).join('');
+    return section(t('弹药转换计算器', 'Ammo conversion calculator'),
+      `<div class="pad">
+        <div class="ammo-fields">
+          ${select('ammo:source', [['auto', t('自动选择成本最低的弹药', 'Lowest material cost')], ...choices], ammo.source, t('卖给终端', 'Sell to converter'))}
+          ${select('ammo:target', choices, ammo.target, t('目标弹药', 'Target ammo'))}
+          ${input('ammo:amount', ammo.amount, 1, 1000000, t('目标数量', 'Quantity needed'), true)}
+          ${rankSelect('smith', 2, t('弹药匠', 'Ammosmith'))}
+          ${rankSelect('duper', 3, t('超级幸运儿', 'Super Duper'))}
+          ${rankSelect('factory', 4, t('弹药工厂', 'Ammo Factory'))}
+        </div>
+        <div class="ammo-options">
+          <label><input type="checkbox" data-field="ammo:whole" ${ammo.whole ? 'checked' : ''}>${t('制作次数向上取整', 'Round up workbench batches')}</label>
+          <details${Object.values(ammo.weights).some((w) => w !== 1) ? ' open' : ''}>
+            <summary>${t('材料相对价值', 'Material values')}</summary>
+            <p class="hint">${t('每份材料默认计 1。把富余的材料设为 0，比较时就只计其他材料的成本。', 'Each unit counts as 1 by default. Set a plentiful material to 0 to exclude it from the cost comparison.')}</p>
+            <div class="ammo-prices">${prices}</div>
+          </details>
+        </div>
+      </div>`,
+      `<small>${t('计算器独立于角色方案，设置不写入存档。', 'Calculator settings stay separate from saved builds.')}</small>`) +
+      `<div id="ammo-results" aria-live="polite">${ammoResults()}</div>`;
+  }
+  function ammoResults() {
+    const fmt = (n) => n.toLocaleString(zh ? 'zh-CN' : 'en-US', { maximumFractionDigits: 2 });
+    const ranks = [0, 1, 2, 3, 4].map((factory) => P.ammoPlan({ ...ammo, factory }));
+    const { direct, trade, spent, bought } = ranks[ammo.factory];
+    const from = trade.item, to = direct.item;
+    const balance = trade.earned - spent;
+    const points = t(' 分', ' pts');
+    const step = (label, value, note) => `<div><small>${label}</small><strong>${value}</strong><span>${note}</span></div>`;
+    const flow = `<div class="ammo-flow">
+      ${step(t('卖出', 'Sell') + ' · ' + text(from), fmt(trade.count), from.lot + ' → ' + from.sell + points)}
+      ${step(t('获得积分', 'Points earned'), fmt(trade.earned), t('花费 ', 'Spend ') + fmt(spent) + points + t('，剩余 ', ', keep ') + fmt(balance))}
+      ${step(t('买入', 'Buy') + ' · ' + text(to), fmt(bought), to.buy + points + ' → ' + to.lot)}
+    </div>`;
+    const craft = (plan, label) => `<div><h3>${label} · ${text(plan.item)}</h3>
+      <strong>${fmt(plan.batches)} ${t('批', plan.batches === 1 ? 'batch' : 'batches')}</strong>
+      <small>${t('平均每批产量', 'Average yield per batch')} · ${fmt(plan.yield)}</small>
+      <div class="ammo-needs">${Object.entries(plan.item.materials).map(([k, n]) =>
+        `<span>${text(D.materials[k])} × ${n}</span>`).join('')}</div></div>`;
+    const recipe = `<div class="ammo-recipes">${craft(direct, t('直接制作', 'Craft directly'))}${craft(trade, t('先制作再兑换', 'Craft to sell'))}</div>`;
+    const note = t('从零积分起算，终端按整组买卖。', 'The converter starts at zero points and trades whole lots.');
+    const duper = ammo.duper ? t(`超级幸运儿按基础产量的 ${ammo.duper * 10}% 计入平均值，实际产量会波动。`,
+      `Super Duper adds ${ammo.duper * 10}% of the base yield on average. Actual yields vary.`) : '';
+    const quantities = ammo.whole ? t('按整批备料。', 'Materials cover whole batches.') :
+      t('材料按平均产量折算，制作次数可以有小数。', 'Material estimates use average yields and allow fractional batches.');
+    const keys = new Set([...Object.keys(direct.materials), ...Object.keys(trade.materials)]);
+    const delta = (a, b) => {
+      const diff = num(b - a);
+      return `<td class="${diff < 0 ? 'ammo-save' : diff > 0 ? 'ammo-more' : ''}">${diff > 0 ? '+' : ''}${fmt(diff)}</td>`;
+    };
+    const costRow = (label, a, b, selected = false) =>
+      `<tr${selected ? ' class="ammo-current" aria-current="true"' : ''}><th scope="row">${label}</th><td>${fmt(a)}</td><td>${fmt(b)}</td>${delta(a, b)}</tr>`;
+    const heads = `<th>${t('直接制作', 'Direct')}</th><th>${t('终端兑换', 'Convert')}</th><th>${t('兑换多用 (+) / 节省 (−)', 'Extra (+) / saved (−)')}</th>`;
+    const weighted = Object.values(ammo.weights).some((w) => w !== 1);
+    const total = weighted ? t('相对成本', 'Weighted cost') : t('材料合计', 'Total units');
+    const materials = section(ammo.whole ? t('整批备料', 'Whole-batch materials') : t('平均材料消耗', 'Average material use'),
+      `<div class="scroll"><table><thead><tr><th>${t('材料', 'Material')}</th>${heads}</tr></thead>
+      <tbody>${Array.from(keys, (k) => costRow(text(D.materials[k]), direct.materials[k] || 0, trade.materials[k] || 0)).join('')}</tbody>
+      <tfoot>${costRow(total, direct.cost, trade.cost)}</tfoot></table></div>`);
+    const comparison = section(t('弹药工厂 · ', 'Ammo Factory · ') + total,
+      `<div class="scroll"><table><thead><tr><th>${t('等级', 'Rank')}</th>${heads}</tr></thead>
+      <tbody>${ranks.map((r, i) => costRow(i + '★' + (ammo.source === 'auto' ? ' · ' + text(r.trade.item) : ''),
+        r.direct.cost, r.trade.cost, i === ammo.factory)).join('')}</tbody></table></div>`);
+    const savings = D.ammo.filter((a) => a.id !== ammo.source)
+      .map((a) => P.ammoPlan({ ...ammo, target: a.id }))
+      .filter((r) => r.trade.cost < r.direct.cost)
+      .sort((a, b) => a.trade.cost / a.direct.cost - b.trade.cost / b.direct.cost);
+    const alternatives = savings.length ? `<details class="ammo-deals box pad"${$('ammo-deals')?.open ? ' open' : ''} id="ammo-deals">
+      <summary>${t('同样数量下，兑换更省的目标弹药', 'Cheaper to convert at this quantity')} (${savings.length})</summary>
+      <div class="ammo-needs">${savings.map((r) => {
+        const percent = fmt(100 * (1 - r.trade.cost / r.direct.cost));
+        return `<span>${ammo.source === 'auto' ? text(r.trade.item) + ' → ' : ''}${text(r.direct.item)} <b>−${percent}%</b></span>`;
+      }).join('')}</div></details>` : '';
+    return flow + `<div class="pair ammo-tables">${materials}${comparison}</div>` + alternatives +
+      section(t('工作台每批用料', 'Materials per workbench batch'), recipe + `<p class="pad ammo-note">${quantities} ${duper} ${note}</p>`);
+  }
   function render(hpOnly = false) {
+    const pages = [normal, gearPage, boosts, analysis, comparison, ammoPage, mechanics];
+    const nav = `<nav>${tabs().map((x, i) => button('tab:' + i, x, i === tab ? 'current' : '')).join('')}</nav>`;
+    const hash = tab === ammoTab ? '#ammo' : '';
+    if (location.protocol !== 'file:' && location.hash !== hash && (location.hash === '#ammo' || !location.hash))
+      history.replaceState(null, '', location.pathname + location.search + hash);
+    if (tab === ammoTab) {
+      header();
+      previewLucky = false;
+      $('app').innerHTML = `<div class="wrap ammo-page">${nav}${pages[tab]()}</div>`;
+      return;
+    }
     const p = val(),
       m = P.compute(p);
     const old = ['library', 'foodList'].map((id) => $(id)?.scrollTop || 0);
@@ -1029,11 +1128,9 @@
     const v = effects(p, m);
 
     $('stage').innerHTML = `${warnings(p, m)}${health(p, m, v)}
- <nav>${tabs()
-   .map((x, i) => button('tab:' + i, x, i === tab ? 'current' : ''))
-   .join('')}</nav>
+ ${nav}
  ${tab === 2 ? '' : conditions(p, m, v)}
- ${[normal, gearPage, boosts, analysis, comparison, mechanics][tab](p, m, v)}
+ ${pages[tab](p, m, v)}
  <div class="endline"><span>${t('保存文件包含当前全部 ', 'Save file includes all ')}${plans.length}${t(' 套方案。刷新前请先保存。', ' builds. Save before refreshing.')}</span>
  ${button('saveone', t('仅保存本方案', 'Save current only'), 'link', 'save')}</div>`;
     if ($('conditions')) $('conditions').open = wasOpen;
@@ -1289,6 +1386,26 @@
   document.addEventListener('input', (e) => {
     const x = e.target,
       p = val();
+    if (x.closest('.ammo-page') && x.dataset.field) {
+      const [group, key] = x.dataset.field.split(':');
+      const invalid = document.querySelector('.ammo-page input[type=number]:invalid');
+      if (x.validity.valid) {
+        if (group === 'price') ammo.weights[key] = x.valueAsNumber;
+        else if (key === 'whole') ammo.whole = x.checked;
+        else if (key === 'source' || key === 'target') {
+          const other = key === 'source' ? 'target' : 'source';
+          if (x.value === ammo[other]) {
+            ammo[other] = ammo[key];
+            document.querySelector('[data-field="ammo:' + other + '"]').value = ammo[other];
+          }
+          ammo[key] = x.value;
+        } else ammo[key] = Number(x.value);
+      }
+      $('ammo-results').innerHTML = invalid
+        ? `<p class="alert" role="alert">${esc(invalid.labels[0].textContent)} · ${t('请输入范围内的整数', 'Enter a whole number in range')} (${invalid.min}–${invalid.max})</p>`
+        : ammoResults();
+      return;
+    }
     if (x.dataset.field === 'hp' && x.validity.valid && x.value !== '') {
       p.hp = Number(x.value);
       dirty = true;
@@ -1324,7 +1441,7 @@
     const x = e.target,
       p = val();
     if (x.id === 'files') return void load();
-    if (!x.dataset.field) return;
+    if (!x.dataset.field || x.closest('.ammo-page')) return;
     const [k, j] = x.dataset.field.split(':');
     if (['name', 'piece', 'notes'].includes(k)) {
       if (k === 'piece' && p.conditions.unarmored) render();
@@ -1402,6 +1519,11 @@
       const controls = document.querySelectorAll('[data-field="' + x.dataset.field + '"]');
       for (const el of controls) if (el.value === x.value) el.focus({ preventScroll: true });
     }
+  });
+  window.addEventListener('hashchange', () => {
+    if (location.hash !== '#ammo' && tab !== ammoTab) return;
+    tab = location.hash === '#ammo' ? ammoTab : 0;
+    render();
   });
   window.addEventListener('beforeunload', (e) => {
     if (dirty) {

@@ -437,6 +437,43 @@ globalThis.Planner = (() => {
     perk('Breathe It In', (v) => rr(Math.max(v, -res[5])));
     return { hp, current: hp * p.hp / 100, ap, carry, res, rows };
   }
+  const ammo = index(data.ammo);
+  // README, Ammo conversion. Keep tenths until the final division so an exact batch stays whole.
+  function ammoPlan({ source, target, amount, smith, duper, factory, whole, weights = {} }) {
+    const to = ammo.get(target);
+    const smithPct = [100, 140, 180][smith];
+    const factoryPct = [100, 150, 175, 200, 250][factory];
+    if (!to || (source !== 'auto' && !ammo.has(source)) || source === target ||
+        !Number.isInteger(amount) || amount < 1 || amount > 1000000 ||
+        !smithPct || !factoryPct || !Number.isInteger(duper) || duper < 0 || duper > 3) return null;
+
+    function craft(item, count) {
+      const regular = Math.floor(item.base * smithPct * factoryPct / 10000);
+      const tenths = regular * 10 + item.base * duper;
+      const average = count * 10 / tenths;
+      const batches = whole ? Math.ceil(average) : average;
+      const materials = {};
+      let unitCost = 0;
+      for (const [key, units] of Object.entries(item.materials)) {
+        materials[key] = units * batches;
+        unitCost += units * (weights[key] ?? 1);
+      }
+      return { item, count, yield: tenths / 10, batches, materials, cost: unitCost * batches };
+    }
+
+    const buyLots = Math.ceil(amount / to.lot);
+    const spent = buyLots * to.buy;
+    const direct = craft(to, amount);
+    let trade;
+    for (const item of source === 'auto' ? data.ammo : [ammo.get(source)]) {
+      if (item === to) continue;
+      const sellLots = Math.ceil(spent / item.sell);
+      const plan = craft(item, sellLots * item.lot);
+      if (!trade || plan.cost < trade.cost || (plan.cost === trade.cost && plan.batches < trade.batches))
+        trade = { ...plan, earned: sellLots * item.sell };
+    }
+    return { direct, trade, spent, bought: buyLots * to.lot };
+  }
   function critical(lucky, rank, pieces, luck) {
     const need = matrix[Number(lucky)][rank][pieces];
     return { need, short: need == null ? null : Math.max(0, need - luck) };
@@ -591,6 +628,7 @@ globalThis.Planner = (() => {
   }
   return {
     empty,
+    ammoPlan,
     critical, curve, scaled, diseaseSensitive, perkValue,
     items, attachments, itemStats, slotFor, slotKeys, equip, setItem, interpolate, atLevel, packChoices,
     ranges,

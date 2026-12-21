@@ -422,6 +422,7 @@ nav {
   scrollbar-width: thin;
 }
 nav button {
+  flex-shrink: 0;
   padding: 12px 14px 13px;
   border-radius: 0;
   color: #506367;
@@ -1732,4 +1733,79 @@ dialog .choices {
   .resist-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .effective b { font-size: 1rem; }
   .vital-table th, .vital-table td { font-size: .85rem; }
+}
+.ammo-page {
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 24px;
+}
+.ammo-fields, .ammo-prices, .ammo-flow, .ammo-recipes, #ammo-results {
+  display: grid;
+  gap: 16px;
+}
+.ammo-fields { grid-template-columns: 1.3fr 1.3fr 1fr 1fr 1fr 1fr; }
+.ammo-fields label, .ammo-prices label { display: grid; min-width: 0; }
+.ammo-page select, .ammo-page input[type="number"] {
+  width: 100%;
+  max-width: none;
+}
+.ammo-options, .ammo-needs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 12px;
+}
+.ammo-page summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-size: .91rem;
+  font-weight: 650;
+}
+.ammo-options details[open] { flex-basis: 100%; }
+.ammo-options .hint { margin: 6px 0; }
+.ammo-prices { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+.ammo-page input:invalid { border-color: #b34424; }
+#ammo-results { margin-top: 16px; grid-template-columns: minmax(0, 1fr); }
+.ammo-flow {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #153f46;
+  border-radius: 12px;
+  color: white;
+  padding: 14px 18px;
+}
+.ammo-flow > div, .ammo-recipes > div { display: grid; gap: 3px; align-content: start; }
+.ammo-flow > div + div { padding-left: 18px; border-left: 1px solid #ffffff4d; }
+.ammo-flow small, .ammo-flow span { color: #d3e6df; font-size: .92rem; }
+.ammo-flow strong { font: 700 1.55rem var(--mono); }
+.ammo-flow > div:last-child strong { color: var(--gold); }
+.ammo-tables th, .ammo-tables td { text-align: right; padding: 10px 14px; }
+.ammo-tables th:first-child { text-align: left; white-space: normal; }
+.ammo-tables td { white-space: nowrap; }
+.ammo-tables tfoot td, .ammo-tables tfoot th { background: var(--mist); font-weight: 700; }
+.ammo-tables .ammo-current > * { background: #fff0c9; font-weight: 700; }
+.ammo-save, .ammo-deals b { color: var(--teal); }
+.ammo-more { color: #963f1c; }
+.ammo-recipes { grid-template-columns: 1fr 1fr; padding: 16px; }
+.ammo-recipes strong { color: var(--teal); font-size: 1.15rem; }
+.ammo-needs { margin-top: 2px; font-size: .92rem; }
+.ammo-note { color: var(--muted); background: var(--mist); font-size: .88rem; }
+@media (max-width: 1150px) {
+  .ammo-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ammo-tables th, .ammo-tables td { padding: 9px 7px; }
+}
+@media (max-width: 940px) {
+  nav { flex-wrap: wrap; gap: 2px; }
+  .ammo-tables { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  nav button:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .ammo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ammo-flow, .ammo-recipes { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .ammo-flow > div { grid-template-columns: 1fr auto; align-items: center; }
+  .ammo-flow > div + div { padding: 9px 0 0; border: 0; border-top: 1px solid #ffffff4d; }
+  .ammo-flow strong { font-size: 1.26rem; }
+  .ammo-flow span { grid-column: 1 / -1; font-size: .85rem; }
+  .ammo-tables table { font-size: .83rem; }
+  .ammo-tables th, .ammo-tables td { padding: 8px 5px; }
 }
