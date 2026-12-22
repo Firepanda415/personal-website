@@ -31,6 +31,10 @@ globalThis.Planner = (() => {
   const seven = (n) => attrs.map(() => n);
   // Ranges describe controls in saved builds. An omitted field uses the first or the specified default value.
   const ranges = {
+    fedOn: [0, 1, 1],
+    hydratedOn: [0, 1, 1],
+    fed: [0, 100, 100],
+    hydrated: [0, 100, 100],
     unarmored: [0, 1],
     matched: [0, 1],
     diseased: [0, 1],
@@ -102,7 +106,7 @@ globalThis.Planner = (() => {
   const atLevel = (v, level) =>
     typeof v === 'string' ? interpolate(data.itemCurves[v], level) : v;
   // See README, Equipment estimates. OMOD percentages use the same unmodified base.
-  function itemStats(piece) {
+  function itemStats(piece, extraDamage = 0) {
     const item = items.get(piece.item);
     if (!item) return {};
     const base = {}, scale = {}, add = {};
@@ -126,6 +130,7 @@ globalThis.Planner = (() => {
       if (key in result) result[key] = Math.max(0, result[key]);
     }
     if (!item.part) {
+      if (extraDamage) result.damageBonus = (result.damageBonus || 0) + extraDamage / 100;
       result.weight *= 1 + (result.weightMult || 0);
       for (let j = 0; j < 6; j++) {
         const k = 'r' + j;
@@ -134,15 +139,20 @@ globalThis.Planner = (() => {
     }
     return result;
   }
-  function gearStats(p, names, ranks, lining) {
+  function gearStats(p, names, ranks, lining, meals) {
     const armor = p.gear.slice(1);
     if (p.armor === 'P') armor.push(p.helmet);
-    const weapon = itemStats(p.gear[0]);
+    const gourmand = names[0][0] === "Gourmand's" ? meals.damage : 0;
+    const weapon = itemStats(p.gear[0], gourmand);
     const sum = {};
     for (const piece of armor) {
       for (const [k, v] of Object.entries(itemStats(piece))) sum[k] = (sum[k] || 0) + v;
     }
     const count = (name) => names.slice(1).filter((row) => row.includes(name)).length;
+    const overeaters = count("Overeater's");
+    const overeaterHP = overeaters * meals.hpPerPiece;
+    const rejuvenators = p.armor === 'P' ? count("Rejuvenator's") : 0;
+    const restore = (tier) => tier ? curve('armor_rejuvenatorregent' + tier, rejuvenators) : 0;
     const pack = p.armor === 'A' ? p.backpack : '';
     const armorRes = lining.map((_, i) => sum['r' + i] || 0);
     const res = lining.map((x, i) => x + armorRes[i]);
@@ -164,9 +174,13 @@ globalThis.Planner = (() => {
       reduction(ammo, 'Batteries Included'),
     ];
     return {
-      weapon, stats, armorRes, res, weights,
+      weapon, stats, armorRes, res, weights, gourmand, overeaters, overeaterHP, rejuvenators,
+      hpPerSecond: restore(meals.fed.regenTier),
+      apPerSecond: restore(meals.hydrated.regenTier),
+      drainReduction: p.form === 1 ? count('Glutton') * 10 : 0,
+      environmentalDisease: p.form === 1 ? count('Antiseptic') * 25 : 0,
       ap: (sum.ap || 0) + count('Active') * 20,
-      hp: (sum.hp || 0) + count('Healthy') * 20,
+      hp: (sum.hp || 0) + count('Healthy') * 20 + overeaterHP,
       regen: (sum.regen || 0) + count('Powered') * 5,
       carry: (sum.carry || 0) + count("Hauler's") * 30 + (pack === 'capacity' ? 60 : 0),
       emergency: sum.emergency && p.hp <= 20 ? sum.emergency : 0,
@@ -362,6 +376,32 @@ globalThis.Planner = (() => {
     'Pharma Farma': [6, 'pharmafarmabonus', '药物系数', 'Chem factor', '×'],
   };
   const curve = (key, value) => interpolate(data.curves[key], value);
+  // SURV_Hunger_Ability and SURV_Thirst_Ability use strict thresholds.
+  // AbHungerThirstTier includes the boundary itself. See README, Hunger and thirst.
+  function nutrition(p, rank, rads) {
+    const c = p.conditions;
+    const effective = rank === 2 && rads > 100 ? 1 : rank;
+    function meter(key) {
+      const value = p.form === 1 && c[key + 'On'] ? c[key] : 0;
+      const stage = [20, 40, 60, 80].filter((n) => value > n).length;
+      const full = stage === 4;
+      return {
+        value, stage,
+        special: full ? [1, 2, 4][effective] : 0,
+        bonus: full ? [35, 45, 60][effective] : [0, 15, 15, 25][stage],
+        disease: full ? [35, 40, 45][effective] : [0, 0, 15, 25][stage],
+        regenTier: full ? 3 + effective : [0, 1, 1, 2][stage],
+      };
+    }
+    const fed = meter('fed'), hydrated = meter('hydrated');
+    const tier = [fed, hydrated].reduce((sum, bar) => sum + Math.min(4, Math.floor(bar.value / 20)), 0);
+    return {
+      fed, hydrated, tier, rank, effective,
+      special: [fed.special, 0, hydrated.special, 0, 0, 0, 0],
+      hpPerPiece: curve('armor_overeater', tier),
+      damage: curve('weapon_gourmand', tier),
+    };
+  }
   const diseaseSensitive = ['Thirst Quencher', 'Iron Stomach', 'Natural Resistance'];
   function perkValue(p, m, key, rank) {
     const c = p.conditions;
@@ -390,10 +430,11 @@ globalThis.Planner = (() => {
   function vitals(p, m, mutations, boost, penalty) {
     const rows = [];
     const res = Array(6).fill(0);
-    let hp = 0, ap = 0, carry = 0;
-    const add = (key, { hp: h = 0, ap: a = 0, carry: w = 0, res: r = [] }) => {
+    let hp = 0, ap = 0, carry = 0, rawDisease = 0;
+    const add = (key, { hp: h = 0, ap: a = 0, carry: w = 0, res: r = [], disease = 0 }) => {
       const values = res.map((_, i) => r[i] ?? 0);
-      rows.push({ key, hp: h, ap: a, carry: w, res: values });
+      rows.push({ key, hp: h, ap: a, carry: w, res: values, disease });
+      rawDisease += disease;
       hp += h;
       ap += a;
       carry += w;
@@ -402,6 +443,9 @@ globalThis.Planner = (() => {
     const g = m.equipment;
     add('base', { hp: 245 + 5 * Math.max(1, m.total[2]), ap: 60 + 10 * Math.max(1, m.total[5]) });
     add('equipment', g);
+    add('fed', { hp: m.meals.fed.bonus, disease: m.meals.fed.disease });
+    add('hydrated', { disease: m.meals.hydrated.disease });
+    if (p.form === 2) add('ghoul', { disease: 100 });
     const perk = (key, apply) => {
       const rank = m.ranks[key];
       if (rank) add(key, apply(perkValue(p, m, key, rank)));
@@ -411,6 +455,7 @@ globalThis.Planner = (() => {
     perk('LifeGiver', (v) => ({ hp: v }));
     perk('Nocturnal Fortitude', (v) => ({ hp: v }));
     perk('Thirst Quencher', (v) => ({ ap: v }));
+    perk('Vaccinated', (v) => ({ disease: v }));
     perk('Strong Back', (v) => ({ carry: v }));
     // Ironclad modifies the worn armor pieces, before lining, legendary effects and other buffs.
     perk('Ironclad', (v) => ({ res: g.armorRes.map((x) => x * v / 100) }));
@@ -431,11 +476,14 @@ globalThis.Planner = (() => {
     if (mutations.includes('Marsupial')) add('Marsupial', { carry: 20 * boost });
     const food = (key) => m.benefits[key]?.amount || 0;
     add('food', {
-      hp: food('hp'), ap: food('ap'), carry: food('carry'),
+      hp: food('hp'), ap: food('ap'), carry: food('carry'), disease: food('disease'),
       res: [food('dr'), food('energy'), 0, 0, food('poison'), food('rad')],
     });
     perk('Breathe It In', (v) => rr(Math.max(v, -res[5])));
-    return { hp, current: hp * p.hp / 100, ap, carry, res, rows };
+    // SURV_DiseaseResistance caps at 100. END separately scales the underlying exposure.
+    const disease = Math.min(100, rawDisease);
+    const diseaseScale = curve('surv_scalediseasechance_endurance', m.total[2]);
+    return { hp, current: hp * p.hp / 100, ap, carry, res, rows, disease, rawDisease, diseaseScale };
   }
   const ammo = index(data.ammo);
   // README, Ammo conversion. Keep tenths until the final division so an exact batch stays whole.
@@ -528,8 +576,9 @@ globalThis.Planner = (() => {
     const lining = data.linings.find((x) => x.id === p.lining);
     const under = style && p.armor !== 'P' ? style.stats : seven(0);
     const resist = style && p.armor !== 'P' ? lining.res : Array(6).fill(0);
-    const equipment = gearStats(p, names, ranks, resist);
     const rads = (100 - p.hp) * 10;
+    const meals = nutrition(p, ranks.Rejuvenated || 0, rads);
+    const equipment = gearStats(p, names, ranks, resist, meals);
     // AbPerkRadicool (00393F7B) compares RAD strictly above each threshold.
     const radStrength = [100, 190, 280, 370, 460].filter((x) => rads > x).length;
     const specialPerks = [];
@@ -571,6 +620,7 @@ globalThis.Planner = (() => {
     for (const id of p.food) {
       const f = foods.get(id);
       for (const [k, [v]] of Object.entries(f.fx)) {
+        if (k === 'disease' && p.form === 2) continue;
         const amount = v * scale(f.k);
         if (!amount) continue;
         benefits[k] = { id, amount };
@@ -578,13 +628,14 @@ globalThis.Planner = (() => {
     }
     attrs.forEach((a, i) => (food[i] = benefits[a]?.amount || 0));
     const total = base.map(
-      (b, i) => b + legendary[i] + under[i] + equipment.stats[i] + bonus[i] + gear[i] + mutation[i] + food[i] + p.extra[i],
+      (b, i) => b + legendary[i] + under[i] + equipment.stats[i] + bonus[i] + gear[i] + mutation[i] + food[i] + meals.special[i] + p.extra[i],
     );
     const rank = p.perks[savvy] || 0;
     const ok = !wrong.length && !locked.length && !over.some(Boolean) && slots <= allowed && left >= 0;
     const result = {
       spent,
       rads,
+      meals,
       specialPerks,
       equipment,
       style,
@@ -624,10 +675,12 @@ globalThis.Planner = (() => {
       ...critical(lucky, rank, lb, total[6]),
     };
     result.vitals = vitals(p, result, active, boost, penalty);
+    const vanguard = count(0, "Vanguard's");
+    equipment.vanguard = vanguard ? (1 - curve('armor_vanguard_0' + vanguard, result.vitals.hp)) * 100 : 0;
     return result;
   }
   return {
-    empty,
+    empty, nutrition,
     ammoPlan,
     critical, curve, scaled, diseaseSensitive, perkValue,
     items, attachments, itemStats, slotFor, slotKeys, equip, setItem, interpolate, atLevel, packChoices,

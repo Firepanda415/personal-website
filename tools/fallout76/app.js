@@ -4,13 +4,15 @@
     D = globalThis.deckData,
     $ = (id) => document.getElementById(id);
   const ammoTab = 5;
+  const tabHashes = { 2: '#food', [ammoTab]: '#ammo' };
+  const linkedTab = () => Number(Object.keys(tabHashes).find((i) => tabHashes[i] === location.hash) || 0);
   const ammo = {
     source: 'RRSpike', target: 'CryoCell', amount: 1000,
     smith: 2, duper: 3, factory: 4, whole: false, weights: {},
   };
   let plans = [P.empty()],
     active = 0,
-    tab = location.hash === '#ammo' ? ammoTab : 0,
+    tab = linkedTab(),
     filter = '*',
     mode = 'normal',
     search = '',
@@ -227,7 +229,7 @@
           : []),
         amount('junk', '垃圾件数', 'Junk items'),
         toggle('night', '夜间', 'Night'),
-        toggle('diseased', '患病', 'Diseased'),
+        toggle('diseased', '患病', 'Diseased', p.form === 2),
         toggle('alcohol', '饮酒中', 'Alcohol active'),
         toggle('encumbered', '超重', 'Overencumbered'),
       ])}
@@ -598,10 +600,9 @@
   const statName = (k) => modStats[k] ? t(...modStats[k]) : k;
   const weightNames = () => t(['食物饮料', '药品', '武器', '实弹', '能量弹药'],
     ['Food & drink', 'Chems', 'Weapons', 'Ballistic', 'Energy ammo']);
-  function pieceStats(piece) {
+  function pieceStats(piece, values = P.itemStats(piece)) {
     const item = P.items.get(piece.item);
     if (!item) return '';
-    const values = P.itemStats(piece);
     const base = (k) => P.atLevel(item.base[k] ?? 0, piece.level);
     const typed = resistNames().map((_, j) => values['r' + j] || 0);
     const lines = [];
@@ -610,6 +611,7 @@
     const installed = Object.keys(item.slots).map((slot) => P.attachments[piece.attachments[slot]]);
     const changed = new Set([...installed, ...piece.stars.map((id) => P.mods.get(id))]
       .flatMap((mod) => (mod?.fx || []).map(([k]) => k)));
+    if (values.damageBonus) changed.add('damageBonus');
     for (const key of new Set(['apCost', 'mag', 'weight', ...changed])) {
       if (/^r\d$/.test(key) || key === 'weightMult' || !(key in values)) continue;
       const n = values[key];
@@ -627,6 +629,7 @@
   }
   function equipmentSummary(p, m) {
     const g = m.equipment;
+    const linked = p.form === 1 ? mealMods(m) : '';
     const main = p.gear[0];
     const additions = [
       special(g.stats),
@@ -643,7 +646,8 @@
         <span>${t('装备加成', 'Gear bonuses')}</span></div>
       ${values.map(([k, x]) => `<div><small>${k}</small><strong>${x}</strong></div>`).join('')}
       <div class="armor-res"><small>${t('护甲与内衬抗性', 'Armor & lining')}</small><b>${resist(g.res) || '0'}</b></div>
-      ${main.item ? `<div class="weight-strip"><b>${text(P.items.get(main.item))}</b><span>${pieceStats(main)}</span></div>` : ''}
+      ${main.item ? `<div class="weight-strip"><b>${text(P.items.get(main.item))}</b><span>${pieceStats(main, g.weapon)}</span></div>` : ''}
+      ${linked ? `<div class="weight-strip"><b>${t('饮食词条', 'Meter effects')}</b>${linked}</div>` : ''}
       ${additions ? `<div class="weight-strip"><b>${t('生效改件', 'Active mods')}</b>${additions}</div>` : ''}
       <div class="weight-strip"><b>${t('随身减重', 'Weight reduction')}</b>
       ${weightNames().map((k, i) => `<span>${k} <b>${g.weights[i]}%</b></span>`).join('')}</div>
@@ -668,7 +672,7 @@
       <span>${installed.join(' / ') || t('选择改件', 'Select mods')}</span></summary>
       <div class="mod-fields">${controls.join('')}</div></details>`;
   }
-  function gearPiece(p, key, v) {
+  function gearPiece(p, key, v, weaponStats) {
     const { piece, kind, part, active } = P.slotFor(p, key);
     const item = P.items.get(piece.item);
     const label = slotName(key);
@@ -690,7 +694,7 @@
       <input data-field="piece:${key}" value="${esc(piece.name)}" maxlength="80" aria-label="${label} ${t('自定义名', 'Nickname')}" placeholder="${t('自定义名', 'Nickname')}"></div>
       ${part === 6 ? '' : `<div class="stars">${stars.join('')}</div>`}
       ${details.length ? `<details class="effect-list" data-expand="stars${key}"><summary>${t('词条效果', 'Effect details')}</summary>${details.join('')}</details>` : ''}
-      ${item ? attachmentsFor(key, piece, item) + `<p class="piece-stats">${pieceStats(piece)}</p>` : ''}
+      ${item ? attachmentsFor(key, piece, item) + `<p class="piece-stats">${pieceStats(piece, weaponStats)}</p>` : ''}
     </div>`;
   }
   function gearPage(p, m, v) {
@@ -700,7 +704,8 @@
       const title = armor ? armorName(key) : weaponName(key);
       const caption = armor ? t('默认护甲', 'Default armor') : t('主武器', 'Primary');
       const radio = `<label class="gear-radio"><input name="${field}" type="radio" data-field="${field}" value="${key}" ${active ? 'checked' : ''}>${caption}</label>`;
-      const pieces = armor ? [1, 2, 3, 4, 5].map((n) => gearPiece(p, key + n, v)).join('') : gearPiece(p, 'W' + key, v);
+      const pieces = armor ? [1, 2, 3, 4, 5].map((n) => gearPiece(p, key + n, v)).join('') :
+        gearPiece(p, 'W' + key, v, active ? m.equipment.weapon : undefined);
       const extra = key === 'P' ? gearPiece(p, 'P6', v) : key === 'A'
         ? `<div class="piece pack">${select('backpack', P.packChoices.map((id, i) => [id, packName(id) + ['', t(' · 食物饮料 −90%', ' · Food & drink −90%'), t(' · 药品 −90%', ' · Chems −90%'), t(' · 负重 +60', ' · Capacity +60')][i]]), p.backpack, t('背包改件', 'Backpack mod'))}</div>` : '';
       return `<section class="gear-col ${active ? 'equipped' : ''}">
@@ -713,7 +718,7 @@
       <p class="hint">${t('两套护甲共用两把武器。只计算默认护甲和主武器。选择装备后可改装，也可以只选传奇词条。', 'Both armor sets share two weapons. Only the default armor and primary weapon count. Choose an item to fit mods, or plan legendary effects alone.')}</p>
       <div class="gear-columns">${column(0)}${column(1)}</div>
       <div class="gear-columns">${column('A')}${column('P')}</div>
-      <p class="fine">${t('单件预览按装备等级和已选改件估算，减重单独显示。伤害未计入战斗加成、敌人抗性或特殊弹丸。触发效果和套装奖励请在游戏内确认。穿动力装甲时，背包和内衣加成暂停。', 'Item estimates use item level and fitted mods. Carry reductions appear separately. Damage excludes combat bonuses, enemy defenses and special projectiles. Check triggered effects and set bonuses in game. Power armor disables the backpack and underarmor.')}</p></div>`,
+      <p class="fine">${t('单件预览按装备等级和已选改件估算。主武器计入「贪食帮的」加成。伤害未计入其他战斗加成、敌人抗性或特殊弹丸。穿动力装甲时，背包和内衣加成暂停。', "Item estimates use item level and fitted mods. Primary weapon damage includes Gourmand's and excludes other combat bonuses, enemy defenses and special projectiles. Power armor disables the backpack and underarmor.")}</p></div>`,
       button('cleargear', t('清空全部词条', 'Clear all effects'), 'mini')) + underarmor(p, m) + summary(p, m);
   }
   function summary(p, m) {
@@ -800,7 +805,52 @@
       p.team,
       t('队伍', 'Team'),
     );
-  function boosts(p, m) {
+  function mealMods(m) {
+    const g = m.equipment;
+    return [
+      g.overeaters && t('暴食者的', "Overeater's") + ' × ' + g.overeaters + ' · HP +' + num(g.overeaterHP),
+      g.rejuvenators && t('返老还童', "Rejuvenator's") + ' × ' + g.rejuvenators + ' · +' + g.hpPerSecond + ' HP/s · +' + g.apPerSecond + ' AP/s',
+      m.weaponMods[0] === "Gourmand's" && t('贪食帮的 · 伤害 +', "Gourmand's · Damage +") + g.gourmand + '%',
+      g.drainReduction && t('暴食 · 饥饿与口渴增长速度 −', 'Glutton · Hunger and thirst drain −') + g.drainReduction + '%',
+    ].filter(Boolean).join(' / ');
+  }
+  function mealDetails(p, m, v) {
+    const s = m.meals;
+    const vaccinated = m.vitals.rows.find((row) => row.key === 'Vaccinated');
+    const lines = [
+      diseaseText(m),
+      vaccinated && t('接种疫苗 · 耐力 ', 'Vaccinated · END ') + num(m.total[2]) +
+        t(' → 疾病抗性 +', ' → Disease resist +') + num(vaccinated.disease) + '%',
+      s.rank && t('精神百倍', 'Rejuvenated') + ' ' + s.rank + '★ · ' + v.rejuvenated(s),
+      mealMods(m),
+      m.weaponMods[3] === 'Satiated' && t('饱足的 · ', 'Satiated · ') + v.mod(P.mods.get(p.gear[0].stars[3])),
+      m.ranks['Slow Metabolizer'] && t('慢速代谢剂 · 进食补充量 +', 'Slow Metabolizer · Food restoration +') + m.ranks['Slow Metabolizer'] * 50 + '%',
+      m.ranks.Dromedary && t('单峰骆驼 · 饮水补充量 +', 'Dromedary · Drink restoration +') + m.ranks.Dromedary * 50 + '%',
+      m.ranks['Happy Camper'] && t('快乐露营者 · 营地内饥饿与口渴增长速度 −', 'Happy Camper · Hunger and thirst drain at camp −') + m.ranks['Happy Camper'] * 40 + '%',
+    ];
+    return lines.filter(Boolean).map((line) => `<div>${esc(line)}</div>`).join('');
+  }
+  function mealPanel(p, m, v) {
+    if (p.form === 2) return `<p class="meal-ghoul">${t('尸鬼免疫疾病，没有饱食度和饮水度。切回人类会恢复原设置。', 'Ghouls are immune to disease and have no hunger or thirst meters. Switch back to human to restore your settings.')}</p>`;
+    const meter = (key, label) => {
+      const on = p.conditions[key + 'On'];
+      return `<div class="meal-meter">
+        <div class="meal-controls">
+          <label><input type="checkbox" data-field="case:${key}On" ${on ? 'checked' : ''}>${label}</label>
+          <label><input type="number" inputmode="numeric" min="0" max="100" step="1" aria-label="${label} %"
+            data-field="case:${key}" value="${p.conditions[key]}" ${on ? '' : 'disabled'}>%</label>
+        </div>
+        <div class="meal-track"><i id="${key}-bar" style="width:${m.meals[key].value}%"></i></div>
+        <b id="${key}-effect">${on ? v.meterText(m.meals, key) : t('已关闭', 'Off')}</b>
+      </div>`;
+    };
+    return `<div class="meal-panel">
+      <div class="meal-grid">${meter('fed', t('饱食度', 'Food'))}${meter('hydrated', t('饮水度', 'Water'))}</div>
+      <div id="meal-details" aria-live="polite">${mealDetails(p, m, v)}</div>
+      <p class="fine">${t('分别设置两项当前百分比。超过 80% 时获得全满加成。下方食物的持续效果另算。', 'Set each meter independently. Full bonuses apply above 80%. Timed food effects below stack separately.')}</p>
+    </div>`;
+  }
+  function boosts(p, m, v) {
     const team = teamField(p);
     const muts = D.mutations
       .map((a) =>
@@ -826,15 +876,24 @@
     )}
  ${section(
    t('食物和饮料', 'Food & drinks') + ' <small>' + p.food.length + '</small>',
-   `<div class="pad"><p class="hint">${t('按食物类别估算持续加成。同类效果取最后选中的一项，划线表示未计入。特殊叠加和杂志加成可在属性页手动修正。', 'Estimates use food categories. Last selected bonus per effect wins. Crossed-out values are excluded. Adjust for magazines or exceptions on the stats tab.')}</p>
+   `<div class="pad">${mealPanel(p, m, v)}<p class="hint">${t('同类持续效果取最后选中的一项，划线表示未计入。特殊叠加和杂志加成可在属性页手动修正。', 'Last selected bonus per effect wins. Crossed-out values are excluded. Adjust for magazines or exceptions on the stats tab.')}</p>
  <div class="chips">${activeFood}</div><b class="buffs">${benefits}</b>
  <div class="filters"><input id="foodQ" type="search" placeholder="${t('中英文搜索食物', 'Search food')}" value="${esc(foodQ)}" aria-label="${t('搜索食物', 'Find food')}">
  ${select('foodType', [['', t('所有效果', 'All effects')], ...[...letters, 'xp', 'crit', 'hp', 'ap', 'regen', 'carry', 'rad', 'dr', 'energy', 'disease', 'poison'].map((k) => [k, fxName(k)])], foodType, '')}</div>
  <div class="choices" id="foodList">${foodList(p, m)}</div></div>`,
-   button('clearfood', t('清空', 'Clear'), 'link'),
+   button('clearfood', t('清空已选食物', 'Clear selected food'), 'link'),
  )}</div>`;
   }
   const sourceByName = new Map([...D.cards, ...D.mutations].map((entry) => [entry.n[0], entry]));
+  function diseaseText(m) {
+    const s = m.vitals;
+    const env = m.equipment.environmentalDisease;
+    return [
+      t('疾病抗性 ', 'Disease resist ') + num(s.disease) + '%' + (s.rawDisease > 100
+        ? t('（封顶前 ', ' (before cap ') + num(s.rawDisease) + '%' + t('）', ')') : ''),
+      env && t('抗菌剂 · 仅环境疾病抗性 +', 'Antiseptic · Environmental disease resist only +') + env + '%',
+    ].filter(Boolean).join(' · ');
+  }
   function overview(p, m) {
     const s = m.vitals;
     return `<div class="vital-bar">
@@ -846,23 +905,31 @@
       <div><small>${t('AP 上限', 'Max AP')}</small><strong>${num(s.ap)}</strong></div>
       <div><small>${t('辐射', 'Radiation')} · ${100 - p.hp}%</small><strong>${m.rads} <span>RAD</span></strong></div>
       <div class="resist-strip">${resistNames().map((label, i) =>
-        `<div><small>${label}${t('抗性', ' RES')}</small><strong>${num(s.res[i])}</strong></div>`).join('')}</div>
+        `<div><small>${label}${t('抗性', ' RES')}</small><strong>${num(s.res[i])}</strong></div>`).join('')}
+        <div><small>${t('疾病抗性', 'Disease RES')}</small><strong>${p.form === 2 ? t('免疫', 'Immune') : num(s.disease) + '%'}</strong></div>
+      </div>
     </div>`;
   }
   function statBreakdown(p, m) {
-    const names = { base: t('基础与总属性', 'Base & SPECIAL'), equipment: t('装备与内衬', 'Gear & lining'), food: t('食物和饮料', 'Food & drink') };
-    const cells = (row) => [row.hp, row.ap, row.carry, ...row.res];
+    const names = { base: t('基础与总属性', 'Base & SPECIAL'), equipment: t('装备与内衬', 'Gear & lining'),
+      fed: t('饱食度', 'Food meter'), hydrated: t('饮水度', 'Water meter'), ghoul: t('尸鬼', 'Ghoul'),
+      food: t('食物和饮料', 'Food & drink') };
+    const cells = (row) => [row.hp, row.ap, row.carry, ...row.res, row.disease];
+    const cellText = (row, total = false) => cells(row).map((n, i) =>
+      `<td>${!total && !n ? '·' : (total ? num(n) : signed(n)) + (i === 3 + row.res.length ? '%' : '')}</td>`).join('');
     const rows = m.vitals.rows.filter((row) => cells(row).some(Boolean));
     return section(t('生命、行动点与抗性', 'Health, AP & resistances'),
       `<div class="pad"><div class="scroll"><table class="vital-table">
         <thead><tr><th>${t('来源', 'Source')}</th><th>HP</th><th>AP</th><th>${t('额外负重', 'Extra carry')}</th>
-        ${resistNames().map((label) => `<th>${label}</th>`).join('')}</tr></thead>
+        ${resistNames().map((label) => `<th>${label}</th>`).join('')}<th>${t('疾病抗性', 'Disease RES')}</th></tr></thead>
         <tbody>${rows.map((row) => `<tr><th>${names[row.key] || text(sourceByName.get(row.key))}</th>
-          ${cells(row).map((n) => `<td>${n ? signed(n) : '·'}</td>`).join('')}</tr>`).join('')}
-          <tr class="sum"><th>${t('合计', 'Total')}</th>${cells(m.vitals).map((n) => `<td>${num(n)}</td>`).join('')}</tr></tbody>
+          ${cellText(row)}</tr>`).join('')}
+          <tr class="sum"><th>${t('合计', 'Total')}</th>${cellText(m.vitals, true)}</tr></tbody>
       </table></div>
       <p class="hint">${t('基础 HP = 245 + 耐力 × 5，基础 AP = 60 + 敏捷 × 10。两项都使用总属性。当前生命按上限的 ', 'Base HP = 245 + END × 5 and base AP = 60 + AGI × 10. Both use total SPECIAL. Current HP is ')}${p.hp}%${t(' 计算。', ' of maximum HP.')}</p>
-      <p class="fine">${t('铁甲衣只放大护甲本身和改件的抗性。额外负重不含基础负重、力量和背包本体。表中不含饱食、饮水状态、限时药物和套装特效。', 'Ironclad scales armor pieces and fitted mods. Extra carry excludes base capacity, STR and the backpack itself. Hunger and thirst meters, chems and set bonuses are outside these estimates.')}</p></div>`);
+      ${p.form === 1 ? `<p class="hint">${t('饮水度 · AP 恢复速度 +', 'Water meter · AP regen +')}${m.meals.hydrated.bonus}% · ${diseaseText(m)}<br>
+        ${t('疾病抗性上限为 100%。耐力还会单独调整基础患病几率，当前倍率为 ', 'Disease resistance caps at 100%. END also scales base disease chance by ')}×${num(m.vitals.diseaseScale)}${t('。', '.')}</p>` : ''}
+      <p class="fine">${t('铁甲衣只放大护甲本身和改件的抗性。额外负重不含基础负重、力量和背包本体。表中不含限时药物和套装特效。', 'Ironclad scales armor pieces and fitted mods. Extra carry excludes base capacity, STR and the backpack itself. Estimates exclude chems and set bonuses.')}</p></div>`);
   }
   function criticalPanel(p, m) {
     const weapon = p.gear[0], item = P.items.get(weapon.item);
@@ -903,6 +970,7 @@
       [t('内衣风格', 'Underarmor'), m.under],
       ...m.specialPerks.map(({ key, row }) => [text(sourceByName.get(key)), row]),
       [t('变异', 'Mutations'), m.mutation],
+      [t('饱食与饮水', 'Food & water meters'), m.meals.special],
       [t('饮食', 'Food'), m.food],
     ];
     const body = lines
@@ -942,6 +1010,10 @@
       [t('卡片币', 'Perk coins'), m.coins, n.coins],
       [t('生命 %', 'HP %'), p.hp, b.hp],
       [t('辐射', 'Radiation'), m.rads + ' RAD', n.rads + ' RAD'],
+      [t('饱食度 / 饮水度', 'Food / water'), ...[m, n].map((x) => x.meals.fed.value + '% / ' + x.meals.hydrated.value + '%')],
+      [t('饮水 · AP 恢复速度', 'Water · AP regen'), ...[m, n].map((x) => signed(x.meals.hydrated.bonus) + '%')],
+      [t('疾病抗性', 'Disease resist'), ...[m, n].map((x) => num(x.vitals.disease) + '%')],
+      [t('环境疾病抗性加成', 'Environmental disease bonus'), ...[m, n].map((x) => signed(x.equipment.environmentalDisease) + '%')],
       [t('当前 HP', 'Current HP'), ...[m, n].map((x) => num(x.vitals.current))],
       [t('HP 上限', 'Max HP'), ...[m, n].map((x) => num(x.vitals.hp))],
       [t('AP 上限', 'Max AP'), ...[m, n].map((x) => num(x.vitals.ap))],
@@ -1007,7 +1079,8 @@
         if (ids[0] !== ids[1])
           changes.push([title + ' · ' + t(...labels), ...ids.map((id) => id ? text(P.attachments[id]) : '–')]);
       }
-      changes.push([title + t('预览', ' stats'), ...cells.map(pieceStats)]);
+      changes.push([title + t('预览', ' stats'), ...cells.map((piece, i) =>
+        pieceStats(piece, pair[i].active && !pair[i].part ? [m, n][i].equipment.weapon : undefined))]);
       cells[0].stars.forEach((id, k) => changes.push([
         title + ' ' + (k + 1) + '★',
         ...[id, cells[1].stars[k]].map((x, i) => x ? modLabel(x, pair[i].active ? views[i] : null) : '–'),
@@ -1105,8 +1178,8 @@
   function render(hpOnly = false) {
     const pages = [normal, gearPage, boosts, analysis, comparison, ammoPage, mechanics];
     const nav = `<nav>${tabs().map((x, i) => button('tab:' + i, x, i === tab ? 'current' : '')).join('')}</nav>`;
-    const hash = tab === ammoTab ? '#ammo' : '';
-    if (location.protocol !== 'file:' && location.hash !== hash && (location.hash === '#ammo' || !location.hash))
+    const hash = tabHashes[tab] || '';
+    if (location.protocol !== 'file:' && location.hash !== hash && (linkedTab() || !location.hash))
       history.replaceState(null, '', location.pathname + location.search + hash);
     if (tab === ammoTab) {
       header();
@@ -1412,6 +1485,17 @@
       render(true);
       return;
     }
+    if (x.matches('.meal-meter input[type="number"]') && x.validity.valid && x.value !== '') {
+      const key = x.dataset.field.split(':')[1];
+      p.conditions[key] = x.valueAsNumber;
+      dirty = true;
+      const m = P.compute(p), v = effects(p, m);
+      $('dashboard').innerHTML = dashboard(p, m);
+      $(key + '-bar').style.width = m.meals[key].value + '%';
+      $(key + '-effect').textContent = v.meterText(m.meals, key);
+      $('meal-details').innerHTML = mealDetails(p, m, v);
+      return;
+    }
     if (x.id === 'search') {
       search = x.value;
       listCards(p);
@@ -1457,6 +1541,10 @@
         : Number(x.value);
     if (k === 'hp' && number === p.hp) {
       x.value = p.hp;
+      return;
+    }
+    if (k === 'case' && x.type === 'number' && x.closest('.meal-meter') && number === p.conditions[j]) {
+      x.value = number;
       return;
     }
     if (k === 'plan') {
@@ -1521,8 +1609,8 @@
     }
   });
   window.addEventListener('hashchange', () => {
-    if (location.hash !== '#ammo' && tab !== ammoTab) return;
-    tab = location.hash === '#ammo' ? ammoTab : 0;
+    if (!linkedTab() && !tabHashes[tab]) return;
+    tab = linkedTab();
     render();
   });
   window.addEventListener('beforeunload', (e) => {

@@ -45,6 +45,23 @@ globalThis.PerkEffects = (() => {
       noLimb = t('目标未致残', 'No crippled limb');
     const limbText = t('致残部位 ', 'Crippled limbs ') + c.limbs;
     const hp = t('生命 ', 'HP ') + p.hp + '%';
+    const humanOnly = () => off(t('尸鬼没有饱食度和饮水度', 'Ghouls have no hunger or thirst meters'));
+    const meterText = (meals, key) => {
+      const bar = meals[key], food = key === 'fed';
+      if (!bar.stage) return t('无状态加成', 'No meter bonus');
+      return [
+        bar.special && (food ? t('力量 +', 'STR +') : t('耐力 +', 'END +')) + bar.special,
+        food ? 'HP +' + bar.bonus : t('AP 恢复速度 +', 'AP regen +') + bar.bonus + '%',
+        bar.disease && t('疾病抗性 +', 'Disease resist +') + bar.disease + '%',
+      ].filter(Boolean).join(' · ');
+    };
+    const rejuvenated = (meals) => {
+      if (p.form === 2) return humanOnly();
+      if (meals.fed.stage < 4 && meals.hydrated.stage < 4)
+        return off(t('至少一项需要超过 80%', 'At least one meter must exceed 80%'));
+      return meals.rank === meals.effective ? t('生效等级 ', 'Active rank ') + meals.effective :
+        m.rads + t(' RAD，按 1 级生效。2 级加成要求不超过 100 RAD。', ' RAD. Rank 1 applies above 100 RAD.');
+    };
     const stat = (i) =>
       t(['力量', '感知', '耐力', '魅力', '智力', '敏捷', '运气'][i], attributes[i]) + ' ' + n(m.total[i]);
     const calc = (key, i) => curve(key, m.total[i]);
@@ -150,6 +167,11 @@ globalThis.PerkEffects = (() => {
         if (c.gun !== 3 && key === 'Bow Before Me') return off(t('需要弓或弩', 'Requires a bow or crossbow'));
       }
       switch (key) {
+        case 'Rejuvenated': {
+          const meals = Planner.nutrition(p, r, m.rads);
+          return [rejuvenated(meals), ...['fed', 'hydrated']
+            .filter((k) => meals[k].stage === 4).map((k) => meterText(meals, k))].join(' / ');
+        }
         case 'Junk Shield':
           return (
             stat(6) +
@@ -351,6 +373,25 @@ globalThis.PerkEffects = (() => {
       const key = x.n[0],
         armor = ['A', 'P'].includes(x.k);
       switch (key) {
+        case 'Antiseptic':
+          return p.form === 2 ? off(t('尸鬼免疫疾病', 'Ghouls are immune to disease')) :
+            t('全套环境疾病抗性 +', 'Total environmental disease resist +') + m.equipment.environmentalDisease + '%';
+        case "Overeater's":
+          return p.form === 2 ? humanOnly() : t('每件生命上限 +', 'Max HP per piece +') + n(m.meals.hpPerPiece);
+        case "Gourmand's":
+          return p.form === 2 ? humanOnly() : damage(m.meals.damage);
+        case "Rejuvenator's":
+          return p.form === 2 ? humanOnly() : t('全套共计 ', 'Equipped total ') +
+            '+' + m.equipment.hpPerSecond + ' HP/s · +' + m.equipment.apPerSecond + ' AP/s';
+        case "Vanguard's":
+          return t('生命上限 ', 'Max HP ') + n(m.vitals.hp) + t(' → 全套减伤 ', ' → Total reduction ') +
+            n(m.equipment.vanguard) + '%';
+        case 'Glutton':
+          return p.form === 2 ? humanOnly() :
+            t('全套饥饿与口渴增长速度 −', 'Total hunger and thirst drain −') + m.equipment.drainReduction + '%';
+        case 'Satiated':
+          return p.form === 2 ? t('击杀时补充理智', 'Kills restore sanity') :
+            t('每次击杀基础补充 · 饱食度和饮水度各 3%', 'Base restoration per kill · 3% to each meter');
         case 'Unyielding':
           return hp + ' → ' + t('本件除耐力外各 +', 'Per stat except END +') + m.step;
         case 'Bolstering':
@@ -393,7 +434,7 @@ globalThis.PerkEffects = (() => {
           return '';
       }
     };
-    return { perk, mod, count, maxStacks, reverse, storm, maxStorm, impaired };
+    return { perk, mod, meterText, rejuvenated, count, maxStacks, reverse, storm, maxStorm, impaired };
   }
   return { view, curve, scaled };
 })();
