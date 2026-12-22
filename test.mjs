@@ -6,6 +6,15 @@ import { projects, papers } from './data.mjs';
 
 test('pages build with valid structure and links', async () => {
   const tools = await build();
+  const directories = ['.', 'fallout76'];
+  if (tools.planner) directories.push('sfskills');
+  if (tools.wardogs) directories.push('wdtool');
+  if (tools.stellaris) directories.push('stellaris');
+  for (const dir of directories) {
+    const terms = await readFile(new URL(`dist/${dir}/LICENSE`, import.meta.url), 'utf8');
+    assert.match(terms, /LicenseRef-MITNC-1\.0/, dir);
+    assert.match(terms, /2\. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS\./, dir);
+  }
   const home = await readFile(new URL('dist/index.html', import.meta.url), 'utf8');
   assert.ok(home.includes('href="https://mqzh.science/fallout76/"'));
   const falloutUrl = new URL('dist/fallout76/index.html', import.meta.url);
@@ -28,7 +37,6 @@ test('pages build with valid structure and links', async () => {
     for (const [,asset] of planner.matchAll(/(?:src|href)="(\.\/[^\"]+)"/g)) {
       await access(new URL(asset, plannerUrl));
     }
-    await access(new URL('LICENSE', plannerUrl));
   }
   if (tools.wardogs) {
     const wdUrl = new URL('dist/wdtool/index.html', import.meta.url);

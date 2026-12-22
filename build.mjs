@@ -99,7 +99,7 @@ function projectPage() {
 function layout(page, content) {
   const names = {about:'About',experience:'Experience',projects:'Projects'};
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Muqing Zheng, Computer Scientist at Pacific Northwest National Laboratory. Quantum algorithms, scientific computing, and research software."><meta name="theme-color" content="#f6f5f1"><meta property="og:title" content="Muqing Zheng | ${names[page]}"><meta property="og:description" content="Quantum algorithms, scientific computing, and research software."><meta property="og:type" content="website"><title>${names[page]} · Muqing Zheng</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="${versioned('style.css')}"><script src="${versioned('site.js')}" defer></script></head><body><a class="skip-link" href="#main">Skip to content</a><div class="shell"><header class="site-header"><a class="wordmark" href="index.html" aria-label="Muqing Zheng, home">MZ<span class="wordmark-dot">.</span></a><nav aria-label="Main navigation">${Object.entries(names).map(([key,name])=>link(name,key==='about'?'index.html':`${key}.html`,page===key?'aria-current="page"':'')).join('')}</nav></header><main id="main">${content}</main>${content.includes('data-explainer')?explainerDialog:''}<footer></footer></div></body></html>`;
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Muqing Zheng, Computer Scientist at Pacific Northwest National Laboratory. Quantum algorithms, scientific computing, and research software."><meta name="theme-color" content="#f6f5f1"><meta property="og:title" content="Muqing Zheng | ${names[page]}"><meta property="og:description" content="Quantum algorithms, scientific computing, and research software."><meta property="og:type" content="website"><title>${names[page]} · Muqing Zheng</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="${versioned('style.css')}"><script src="${versioned('site.js')}" defer></script></head><body><a class="skip-link" href="#main">Skip to content</a><div class="shell"><header class="site-header"><a class="wordmark" href="index.html" aria-label="Muqing Zheng, home">MZ<span class="wordmark-dot">.</span></a><nav aria-label="Main navigation">${Object.entries(names).map(([key,name])=>link(name,key==='about'?'index.html':`${key}.html`,page===key?'aria-current="page"':'')).join('')}</nav></header><main id="main">${content}</main>${content.includes('data-explainer')?explainerDialog:''}<footer><a rel="license" href="LICENSE">Site license · MITNC-1.0</a></footer></div></body></html>`;
 }
 
 // The tools are separate repositories published under the same domain. A local build skips a tool
@@ -124,6 +124,7 @@ export async function build() {
   await cp(new URL('./tools/fallout76/', import.meta.url), new URL('./dist/fallout76/', import.meta.url), {recursive:true});
   if (stellaris) {
     await cp(resolve(stellaris, 'web'), new URL('./dist/stellaris/', import.meta.url), {recursive:true});
+    await copyFile(resolve(stellaris, 'LICENSE'), new URL('./dist/stellaris/LICENSE', import.meta.url));
   }
   if (planner) {
     const destination = fileURLToPath(new URL('./dist/sfskills/', import.meta.url));
@@ -134,7 +135,7 @@ export async function build() {
   }
   if (wardogs) {
     await mkdir(new URL('./dist/wdtool/', import.meta.url), {recursive:true});
-    for (const name of ['index.html', 'style.css', 'app.js', 'core.mjs', 'map-assets.mjs', 'roads-bakurani.mjs', 'roads-ozeti.mjs', 'roads-zestafona.mjs', 'routing.mjs', 'favicon.svg', 'THIRD_PARTY_NOTICES.md']) {
+    for (const name of ['index.html', 'style.css', 'app.js', 'core.mjs', 'map-assets.mjs', 'roads-bakurani.mjs', 'roads-ozeti.mjs', 'roads-zestafona.mjs', 'routing.mjs', 'favicon.svg', 'LICENSE', 'THIRD_PARTY_NOTICES.md']) {
       await copyFile(resolve(wardogs, name), new URL(`./dist/wdtool/${name}`, import.meta.url));
     }
     const wdOutput = fileURLToPath(new URL('./dist/wdtool/', import.meta.url));
@@ -148,7 +149,7 @@ export async function build() {
   for (const [page,content] of [['about',about()],['experience',experience()],['projects',projectPage()]]) {
     await writeFile(new URL(`./dist/${page==='about'?'index':page}.html`,import.meta.url),layout(page,content));
   }
-  for (const name of ['style.css','site.js','favicon.svg']) await copyFile(new URL(`./${name}`,import.meta.url),new URL(`./dist/${name}`,import.meta.url));
+  for (const name of ['style.css','site.js','favicon.svg','LICENSE']) await copyFile(new URL(`./${name}`,import.meta.url),new URL(`./dist/${name}`,import.meta.url));
   await cp(new URL('./explainers/',import.meta.url),new URL('./dist/explainers/',import.meta.url),{recursive:true});
   await writeFile(new URL('./dist/.nojekyll',import.meta.url),'');
   return {planner: Boolean(planner), wardogs: Boolean(wardogs), stellaris: Boolean(stellaris)};

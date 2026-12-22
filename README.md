@@ -46,3 +46,7 @@ Each deployment fetches the three external tool repositories. Starfield and WARD
 For cross-repository publishing, create a fine-grained GitHub token restricted to `Firepanda415/personal-website`, with repository permission **Actions: Read and write**. Save it as the Actions secret `WEBSITE_PUBLISH_TOKEN` in the Starfield and WARDOGS repositories. Renew the secret when the token expires. The default `GITHUB_TOKEN` cannot trigger workflows in another repository.
 
 Run the Publish website workflow manually to pick up a Stellaris Atlas update or refresh the three external tools.
+
+## Licenses
+
+[MITNC-1.0](LICENSE) covers Muqing Zheng’s original site code, writing, illustrations and animation work. The [IBM Plex fonts](animations/fonts/OFL.txt) have their own license. Each game tool ships with its own `LICENSE` in the published directory. The WARDOGS tool also includes `THIRD_PARTY_NOTICES.md`.
