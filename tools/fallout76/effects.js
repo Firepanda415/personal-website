@@ -27,8 +27,11 @@ globalThis.PerkEffects = (() => {
         : 0);
     const count = Math.min(maxStacks, c.stacks),
       reverse = !!(ranged && m.ranks['Gunslinger Master']);
-    const maxStorm = m.ranks['Bullet Storm'] && ranged ? (m.ranks['Bringing the Big Guns'] ? 20 : 10) : 0;
-    const storm = Math.min(c.storm, maxStorm);
+    const stormCap = (m.ranks['Bringing the Big Guns'] ? 20 : 10) +
+      (m.equipment.unique === '64781f' && p.hp <= 20 ? 5 : 0);
+    const stormInput = m.equipment.unique === '8f0dce' ? Math.max(5, c.storm) : c.storm;
+    const maxStorm = m.ranks['Bullet Storm'] && ranged ? stormCap : 0;
+    const storm = Math.min(stormInput, maxStorm);
     const impaired = Number(!!c.limbs) + c.fire + c.bleed + c.poison + c.frost;
     const stack = (v, cap) => t('层数 ', 'Stacks ') + v + '/' + cap;
     const stacks = stack(count, maxStacks),
@@ -226,11 +229,11 @@ globalThis.PerkEffects = (() => {
         case 'Happy-Go-Lucky':
           return c.alcohol ? t('运气 +', 'LCK +') + (r + 1) : off(t('未饮酒', 'No alcohol'));
         case 'Nocturnal Fortitude':
-          return c.night ? t('生命上限 +', 'Max HP +') + perkValue(p, m, key, r) : off(t('白天', 'Daytime'));
+          return c.night || m.equipment.anyTime ? t('生命上限 +', 'Max HP +') + perkValue(p, m, key, r) : off(t('白天', 'Daytime'));
         case 'Night Person':
-          return c.night ? t('感知、智力各 +5', 'PER & INT +5') : off(t('白天', 'Daytime'));
+          return c.night || m.equipment.anyTime ? t('感知、智力各 +5', 'PER & INT +5') : off(t('白天', 'Daytime'));
         case 'Solar Powered':
-          return c.night ? off(t('夜间', 'Nighttime')) : t('力量、耐力各 +5', 'STR & END +5');
+          return c.night && !m.equipment.anyTime ? off(t('夜间', 'Nighttime')) : t('力量、耐力各 +5', 'STR & END +5');
         case 'Radicool':
           return m.rads + ' RAD → ' + t('力量 +', 'STR +') + m.radStrength;
         case 'Strange In Numbers':
@@ -259,9 +262,8 @@ globalThis.PerkEffects = (() => {
             '%'
           );
         case 'Bullet Storm': {
-          const cap = m.ranks['Bringing the Big Guns'] ? 20 : 10;
-          const used = Math.min(cap, c.storm);
-          return stack(used, cap) + ' · ' + damage(used * r * 3);
+          const used = Math.min(stormCap, stormInput);
+          return stack(used, stormCap) + ' · ' + damage(used * r * 3);
         }
         case 'Bear Arms':
           return maxStorm
@@ -273,7 +275,7 @@ globalThis.PerkEffects = (() => {
             : off(t('需要子弹风暴', 'Requires Bullet Storm'));
         case 'Bringing the Big Guns':
           return maxStorm
-            ? t('上限 20 层', 'Cap 20 stacks')
+            ? t('上限 ' + maxStorm + ' 层', 'Cap ' + maxStorm + ' stacks')
             : off(t('需要子弹风暴', 'Requires Bullet Storm'));
         case 'Deal Sealer':
           return t('负面效果 ', 'Impairments ') + impaired + ' → ' + damage(10 * impaired);

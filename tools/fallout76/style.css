@@ -1558,7 +1558,7 @@ dialog .choices {
   align-items: end;
   gap: 8px;
 }
-.gear-fields > label, .mod-fields label {
+.gear-fields > label, .mod-fields label, .unique-effect label {
   display: grid;
   flex: 1 1 auto;
   gap: 4px;
@@ -1575,10 +1575,31 @@ dialog .choices {
   width: 105px;
   min-width: 60px;
 }
-.gear-fields select, .mod-fields select {
+.gear-fields select, .mod-fields select, .unique-effect select {
   width: 100%;
   max-width: 100%;
   padding-inline: 6px;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.unique-effect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: #f1f6f2;
+  border-radius: 7px;
+}
+.unique-effect label {
+  flex: 1 1 154px;
+  font-size: .82rem;
+}
+.unique-effect small {
+  flex: 2 1 190px;
+  line-height: 1.5;
+  color: var(--ink);
 }
 .gear-col .actions {
   padding: 0 14px 6px;

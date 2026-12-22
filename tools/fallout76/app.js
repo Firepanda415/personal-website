@@ -4,7 +4,7 @@
     D = globalThis.deckData,
     $ = (id) => document.getElementById(id);
   const ammoTab = 5;
-  const tabHashes = { 2: '#food', [ammoTab]: '#ammo' };
+  const tabHashes = { 1: '#gear', 2: '#food', [ammoTab]: '#ammo' };
   const linkedTab = () => Number(Object.keys(tabHashes).find((i) => tabHashes[i] === location.hash) || 0);
   const ammo = {
     source: 'RRSpike', target: 'CryoCell', amount: 1000,
@@ -567,6 +567,7 @@
     grocer: t('食品店', "Grocer’s"), capacity: t('高容量', 'High capacity'),
   })[id];
   const modSlots = {
+    unique: ['具名词条', 'Unique effect'],
     size: ['规格', 'Size'], material: ['材质', 'Material'], lining: ['内衬与配件', 'Lining & misc'],
     system: ['部件改装', 'Modification'], lamp: ['头灯', 'Headlamp'],
     receiver: ['机匣', 'Receiver'], barrel: ['枪管', 'Barrel'], stock: ['枪托 / 握把', 'Stock / grip'],
@@ -646,15 +647,33 @@
         <span>${t('装备加成', 'Gear bonuses')}</span></div>
       ${values.map(([k, x]) => `<div><small>${k}</small><strong>${x}</strong></div>`).join('')}
       <div class="armor-res"><small>${t('护甲与内衬抗性', 'Armor & lining')}</small><b>${resist(g.res) || '0'}</b></div>
-      ${main.item ? `<div class="weight-strip"><b>${text(P.items.get(main.item))}</b><span>${pieceStats(main, g.weapon)}</span></div>` : ''}
+      ${main.item ? `<div class="weight-strip"><b>${gearName(main)}</b><span>${pieceStats(main, g.weapon)}</span></div>` : ''}
       ${linked ? `<div class="weight-strip"><b>${t('饮食词条', 'Meter effects')}</b>${linked}</div>` : ''}
       ${additions ? `<div class="weight-strip"><b>${t('生效改件', 'Active mods')}</b>${additions}</div>` : ''}
       <div class="weight-strip"><b>${t('随身减重', 'Weight reduction')}</b>
       ${weightNames().map((k, i) => `<span>${k} <b>${g.weights[i]}%</b></span>`).join('')}</div>
     </div>`;
   }
+  const gearName = (piece) => text(P.attachments[piece.attachments.unique] || P.items.get(piece.item));
+  const namedOptions = (item) => item.slots.unique || P.items.get(P.variants[item.id])?.slots.unique || [];
+  function baseLabel(item) {
+    const names = namedOptions(item).map((id) => text(P.attachments[id]));
+    return names.length ? text(item) + ' · ' + names.join(' / ') : text(item);
+  }
+  function uniqueFor(key, piece, item) {
+    const ids = namedOptions(item);
+    if (!ids.length) return '';
+    const current = piece.attachments.unique;
+    const mod = P.attachments[current];
+    const choices = ids.map((id) => [id, text(P.attachments[id])]);
+    return `<div class="unique-effect">
+      ${select('attachment:' + key + ':unique', [['', t('无', 'None')], ...choices], current || '', t(...modSlots.unique))}
+      ${mod ? `<small><b>${alt(mod)}</b> · ${esc(mod.d[zh ? 1 : 0])}</small>` : ''}
+    </div>`;
+  }
   function attachmentsFor(key, piece, item) {
-    const controls = Object.entries(modSlots).filter(([slot]) => item.slots[slot]).map(([slot, labels]) => {
+    const slots = Object.entries(modSlots).filter(([slot]) => slot !== 'unique' && item.slots[slot]);
+    const controls = slots.map(([slot, labels]) => {
       const list = item.slots[slot].map((id) => [id, text(P.attachments[id])]);
       const id = piece.attachments[slot];
       const mod = P.attachments[id];
@@ -666,8 +685,8 @@
         ${desc ? `<small>${esc(desc)}</small>` : ''}</div>`;
     });
     if (!controls.length) return `<small>${t('此装备暂无可选改件。', 'No mods listed for this item.')}</small>`;
-    const installed = Object.keys(modSlots).filter((slot) => piece.attachments[slot])
-      .map((slot) => text(P.attachments[piece.attachments[slot]]));
+    const installed = slots.filter(([slot]) => piece.attachments[slot])
+      .map(([slot]) => text(P.attachments[piece.attachments[slot]]));
     return `<details class="gear-mods" data-expand="${key}"><summary>${t('改件', 'Mods')} · ${installed.length}/${controls.length}
       <span>${installed.join(' / ') || t('选择改件', 'Select mods')}</span></summary>
       <div class="mod-fields">${controls.join('')}</div></details>`;
@@ -676,10 +695,11 @@
     const { piece, kind, part, active } = P.slotFor(p, key);
     const item = P.items.get(piece.item);
     const label = slotName(key);
-    const choices = D.items.filter((x) => x.k === kind && x.part === part)
+    const baseId = piece.attachments.unique ? P.baseType(piece.item) : piece.item;
+    const choices = D.items.filter((x) => x.k === kind && x.part === part && (P.baseType(x.id) === x.id || x.id === baseId))
       .sort((a, b) => a.n[zh ? 1 : 0].localeCompare(b.n[zh ? 1 : 0], zh ? 'zh' : 'en'));
-    const base = select('item:' + key, [['', t('选择装备', 'Select item')], ...choices.map((x) => [x.id, text(x)])],
-      piece.item, part ? parts()[part] || t('头盔', 'Helmet') : t('武器', 'Weapon'));
+    const base = select('item:' + key, [['', t('选择装备', 'Select item')], ...choices.map((x) => [x.id, x.id === baseId ? text(x) : baseLabel(x)])],
+      baseId, part ? parts()[part] || t('头盔', 'Helmet') : t('基础武器种类', 'Base weapon type'));
     const level = item ? select('levelOf:' + key, item.levels.map((n) => [n, n]), piece.level, t('等级', 'Level')) : '';
     const type = !part ? select('type:' + key, [['R', t('远程', 'Ranged')], ['M', t('近战', 'Melee')]], kind, t('类型', 'Type')) : '';
     const stars = piece.stars.map((id, i) => {
@@ -693,6 +713,7 @@
       <div class="gear-fields">${type}${base}${level}
       <input data-field="piece:${key}" value="${esc(piece.name)}" maxlength="80" aria-label="${label} ${t('自定义名', 'Nickname')}" placeholder="${t('自定义名', 'Nickname')}"></div>
       ${part === 6 ? '' : `<div class="stars">${stars.join('')}</div>`}
+      ${item ? uniqueFor(key, piece, item) : ''}
       ${details.length ? `<details class="effect-list" data-expand="stars${key}"><summary>${t('词条效果', 'Effect details')}</summary>${details.join('')}</details>` : ''}
       ${item ? attachmentsFor(key, piece, item) + `<p class="piece-stats">${pieceStats(piece, weaponStats)}</p>` : ''}
     </div>`;
@@ -710,15 +731,15 @@
         ? `<div class="piece pack">${select('backpack', P.packChoices.map((id, i) => [id, packName(id) + ['', t(' · 食物饮料 −90%', ' · Food & drink −90%'), t(' · 药品 −90%', ' · Chems −90%'), t(' · 负重 +60', ' · Capacity +60')][i]]), p.backpack, t('背包改件', 'Backpack mod'))}</div>` : '';
       return `<section class="gear-col ${active ? 'equipped' : ''}">
         <div class="gear-head"><h3>${title}</h3>${radio}</div>${pieces}${extra}
-        ${armor ? `<div class="actions">${button('copyarmor:' + key, t('躯干词条复制到四肢', 'Copy chest effects to limbs'), 'mini', 'copy')}${button('cleararmor:' + key, t('清空本套词条', 'Clear set effects'), 'link')}</div>` : ''}
+        ${armor ? `<div class="actions">${button('copyarmor:' + key, t('复制躯干传奇词条到四肢', 'Copy legendary chest effects to limbs'), 'mini', 'copy')}${button('cleararmor:' + key, t('清空本套词条', 'Clear set effects'), 'link')}</div>` : ''}
       </section>`;
     };
     return section(t('装备与词条', 'Gear & effects'),
       `<div class="gear-pad">${equipmentSummary(p, m)}
-      <p class="hint">${t('两套护甲共用两把武器。只计算默认护甲和主武器。选择装备后可改装，也可以只选传奇词条。', 'Both armor sets share two weapons. Only the default armor and primary weapon count. Choose an item to fit mods, or plan legendary effects alone.')}</p>
+      <p class="hint">${t('两套护甲共用两把武器。只计算默认护甲和主武器。基础装备后列出可选的具名版本。具名词条独立于四个传奇星位。', 'Both armor sets share two weapons. Only the default armor and primary weapon count. Each base item lists its named variants. A unique effect leaves all four legendary slots free.')}</p>
       <div class="gear-columns">${column(0)}${column(1)}</div>
       <div class="gear-columns">${column('A')}${column('P')}</div>
-      <p class="fine">${t('单件预览按装备等级和已选改件估算。主武器计入「贪食帮的」加成。伤害未计入其他战斗加成、敌人抗性或特殊弹丸。穿动力装甲时，背包和内衣加成暂停。', "Item estimates use item level and fitted mods. Primary weapon damage includes Gourmand's and excludes other combat bonuses, enemy defenses and special projectiles. Power armor disables the backpack and underarmor.")}</p></div>`,
+      <p class="fine">${t('单件预览按装备等级、改件和具名词条的直接属性估算。主武器计入「贪食帮的」加成。触发和随机效果仅作说明。伤害未计入其他战斗加成、敌人抗性或特殊弹丸。穿动力装甲时，背包和内衣加成暂停。', "Item estimates use item level, mods and direct stat changes from unique effects. Triggered and random effects appear in descriptions only. Primary weapon damage includes Gourmand's and excludes other combat bonuses, enemy defenses and special projectiles. Power armor disables the backpack and underarmor.")}</p></div>`,
       button('cleargear', t('清空全部词条', 'Clear all effects'), 'mini')) + underarmor(p, m) + summary(p, m);
   }
   function summary(p, m) {
@@ -933,7 +954,7 @@
   }
   function criticalPanel(p, m) {
     const weapon = p.gear[0], item = P.items.get(weapon.item);
-    const title = [weaponName(p.primary), item && text(item), esc(weapon.name)].filter(Boolean).join(' · ');
+    const title = [weaponName(p.primary), item && gearName(weapon), esc(weapon.name)].filter(Boolean).join(' · ');
     const third = P.mods.get(weapon.stars[2]);
     const demo = previewLucky && !m.lucky;
     const result = demo ? P.critical(true, m.rank, m.lb, m.total[6]) : m;
@@ -1045,7 +1066,7 @@
         t('猛攻', 'Onslaught'),
         ...views.map((v) => v.count + '/' + v.maxStacks + (v.reverse ? t(' 反向', ' reverse') : '')),
       ],
-      [t('主武器', 'Primary'), ...[p, b].map((x) => weaponName(x.primary) + ' · ' + (x.gear[0].item ? text(P.items.get(x.gear[0].item)) : esc(x.gear[0].name)))],
+      [t('主武器', 'Primary'), ...[p, b].map((x) => weaponName(x.primary) + ' · ' + (x.gear[0].item ? gearName(x.gear[0]) : esc(x.gear[0].name)))],
       [t('装备抗性', 'Gear resistances'), ...[m, n].map((x) => resist(x.equipment.res) || '0')],
       ...['carry', 'ap', 'hp', 'regen'].map((k) => [t('装备 · ', 'Gear · ') + statName(k), ...[m, n].map((x) => signed(x.equipment[k]))]),
       ...weightNames().map((k, j) => [k + t('减重', ' weight reduction'), ...[m, n].map((x) => x.equipment.weights[j] + '%')]),
@@ -1424,15 +1445,16 @@
         const set = [1, 2, 3, 4, 5].map((j) => P.slotFor(p, k + j).piece);
         if (act === 'cleararmor') {
           if (!ask('清空这套护甲的词条？', 'Clear effects for this armor set?')) return;
-          set.forEach((x) => x.stars.fill(''));
+          if (k === 'P') set.push(p.helmet);
+          set.forEach(P.clearEffects);
         } else {
           if (set.slice(1).some((x) => x.stars.some(Boolean)) &&
-              !ask('覆盖四肢的全部词条？', 'Replace all four limb effects?')) return;
+              !ask('覆盖四肢的传奇词条？', 'Replace all legendary effects on limbs?')) return;
           for (const piece of set.slice(1)) piece.stars = [...set[0].stars];
         }
       } else if (act === 'cleargear') {
-        if (!ask('清空两套护甲和两把武器的词条？', 'Clear legendary effects on both armor sets and both weapons?')) return;
-        [...p.gear, ...p.reserve].forEach((x) => x.stars.fill(''));
+        if (!ask('清空所有传奇和具名词条？还原基础武器时会移除不兼容的改件。', 'Clear all legendary and unique effects? Reverting to a base weapon removes incompatible mods.')) return;
+        [...p.gear, ...p.reserve, p.helmet].forEach(P.clearEffects);
       } else if (act === 'clear') {
         if (!ask('移除所有普通卡和传奇卡？', 'Remove all normal and legendary perks?')) return;
         p.perks = {};
@@ -1575,14 +1597,22 @@
         if (k === 'levelOf') piece.level = number;
         else if (k === 'attachment') {
           const slot = x.dataset.field.split(':')[2];
-          if (x.value) piece.attachments[slot] = x.value;
+          if (slot === 'unique') {
+            const next = P.withUnique(piece, x.value);
+            if (Object.keys(piece.attachments).some((s) => s !== 'unique' && !next.attachments[s]) &&
+                !ask('切换具名版本会移除不兼容的改件。继续？', 'Switch variants and remove incompatible mods?')) {
+              x.value = piece.attachments.unique || '';
+              return;
+            }
+            Object.assign(piece, next);
+          } else if (x.value) piece.attachments[slot] = x.value;
           else delete piece.attachments[slot];
         } else {
           const switching = k === 'type';
           const incompatible = (id) => switching && id && !P.mods.get(id).k.includes(x.value);
           if ((Object.keys(piece.attachments).length || switching && (piece.item || piece.stars.some(incompatible))) &&
-              !ask('切换会清除此部位的改件和不兼容的词条。继续？', 'Switch and clear this item’s mods and incompatible effects?')) {
-            x.value = switching ? kind : piece.item;
+              !ask('切换会清除此部位的改件、具名词条和不兼容的传奇词条。继续？', 'Switch and clear this item’s mods, unique effect and incompatible legendary effects?')) {
+            x.value = switching ? kind : piece.attachments.unique ? P.baseType(piece.item) : piece.item;
             return;
           }
           if (switching) {

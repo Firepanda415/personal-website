@@ -51,7 +51,7 @@ globalThis.Planner = (() => {
     apCost: [0, 999],
     kills: [0, 10],
     stacks: [0, 30],
-    storm: [0, 20],
+    storm: [0, 25],
     projectiles: [0, 30],
     hits: [0, 1000],
     limbs: [0, 20],
@@ -95,6 +95,24 @@ globalThis.Planner = (() => {
     piece.level = items.get(id)?.levels.at(-1) ?? 0;
     piece.attachments = {};
   }
+  // The Fixer and Circuit Breaker have their own WEAP levels, stats and workbench mods.
+  const variants = { df42e: '46d2a1', '4822': '6d3c69' };
+  const bases = Object.fromEntries(Object.entries(variants).map(([base, id]) => [id, base]));
+  const baseType = (id) => bases[id] || id;
+  function withUnique(piece, id) {
+    const base = baseType(piece.item);
+    const item = items.get(id && variants[base] || base);
+    if (id && !item.slots.unique?.includes(id)) throw new Error('Incompatible unique effect');
+    const kept = Object.entries(piece.attachments).filter(([slot, mod]) =>
+      slot !== 'unique' && item.slots[slot]?.includes(mod));
+    if (id) kept.push(['unique', id]);
+    return { ...piece, item: item.id, attachments: Object.fromEntries(kept),
+      level: item.levels.includes(piece.level) ? piece.level : item.levels.at(-1) };
+  }
+  function clearEffects(piece) {
+    piece.stars.fill('');
+    if (piece.attachments.unique) Object.assign(piece, withUnique(piece, ''));
+  }
   function interpolate(pts, x) {
     if (x <= pts[0][0]) return pts[0][1];
     for (let i = 1; i < pts.length; i++) {
@@ -116,7 +134,10 @@ globalThis.Planner = (() => {
       for (const [k, op, raw] of mod?.fx || []) {
         const v = atLevel(raw, piece.level);
         if (op === 0) base[k] = v;
-        else {
+        else if (op === 1 && !item.part && /^r[1-5]$/.test(k) && !base[k] && mod === attachments[piece.attachments.unique]) {
+          // A named weapon can split its physical base into a new damage type.
+          add[k] = (add[k] || 0) + base.r0 * v;
+        } else {
           const target = op === 1 ? scale : add;
           target[k] = (target[k] || 0) + v;
         }
@@ -144,6 +165,7 @@ globalThis.Planner = (() => {
     if (p.armor === 'P') armor.push(p.helmet);
     const gourmand = names[0][0] === "Gourmand's" ? meals.damage : 0;
     const weapon = itemStats(p.gear[0], gourmand);
+    const unique = p.gear[0].attachments.unique;
     const sum = {};
     for (const piece of armor) {
       for (const [k, v] of Object.entries(itemStats(piece))) sum[k] = (sum[k] || 0) + v;
@@ -164,6 +186,7 @@ globalThis.Planner = (() => {
       res[i + 2] += count(key) * 50;
     for (const i of [0, 1]) res[i] += count('Adrenal') * p.conditions.kills * 10;
     const stats = attrs.map((a) => (sum[a] || 0) + (weapon[a] || 0));
+    if (unique === '5ec269') stats[4] += p.conditions.kills;
     const fdc = 20 * count("Thru-hiker's"), ammo = 20 * count('Belted');
     const reduction = (base, name) => Math.min(90, base + 45 * (ranks[name] || 0));
     const weights = [
@@ -174,13 +197,14 @@ globalThis.Planner = (() => {
       reduction(ammo, 'Batteries Included'),
     ];
     return {
-      weapon, stats, armorRes, res, weights, gourmand, overeaters, overeaterHP, rejuvenators,
+      weapon, unique, stats, armorRes, res, weights, gourmand, overeaters, overeaterHP, rejuvenators,
+      anyTime: unique === '8f0dd3',
       hpPerSecond: restore(meals.fed.regenTier),
       apPerSecond: restore(meals.hydrated.regenTier),
       drainReduction: p.form === 1 ? count('Glutton') * 10 : 0,
       environmentalDisease: p.form === 1 ? count('Antiseptic') * 25 : 0,
-      ap: (sum.ap || 0) + count('Active') * 20,
-      hp: (sum.hp || 0) + count('Healthy') * 20 + overeaterHP,
+      ap: (sum.ap || 0) + (weapon.ap || 0) + count('Active') * 20,
+      hp: (sum.hp || 0) + (weapon.hp || 0) + count('Healthy') * 20 + overeaterHP,
       regen: (sum.regen || 0) + count('Powered') * 5,
       carry: (sum.carry || 0) + count("Hauler's") * 30 + (pack === 'capacity' ? 60 : 0),
       emergency: sum.emergency && p.hp <= 20 ? sum.emergency : 0,
@@ -417,7 +441,7 @@ globalThis.Planner = (() => {
     switch (key) {
       case 'Ironclad': return m.bare ? 0 : (10 + 5 * rank) * (c.matched ? 2 : 1);
       case 'Junk Shield': return c.junk ? curve('junkshielddrbonus', c.junk) * curve('junkshieldscalebonus', m.total[6]) : 0;
-      case 'Nocturnal Fortitude': return c.night ? 50 * rank : 0;
+      case 'Nocturnal Fortitude': return c.night || m.equipment.anyTime ? 50 * rank : 0;
       case 'What Rads?': return [0, 50, 75, 100, 300][rank];
       case 'Breathe It In': return -50 * rank;
       case 'Sizzling Style':
@@ -579,6 +603,8 @@ globalThis.Planner = (() => {
     const rads = (100 - p.hp) * 10;
     const meals = nutrition(p, ranks.Rejuvenated || 0, rads);
     const equipment = gearStats(p, names, ranks, resist, meals);
+    if (equipment.unique === '8f20b8' && p.form === 1) ranks.Radicool = 1;
+    if (equipment.unique === '66957e') ranks['Gunslinger Master'] = 1;
     // AbPerkRadicool (00393F7B) compares RAD strictly above each threshold.
     const radStrength = [100, 190, 280, 370, 460].filter((x) => rads > x).length;
     const specialPerks = [];
@@ -592,8 +618,8 @@ globalThis.Planner = (() => {
     specialPerk('Radicool', 'S', radStrength);
     specialPerk('Magnetic Personality', 'C', teammates * ranks['Magnetic Personality']);
     specialPerk('Happy-Go-Lucky', 'L', c.alcohol ? 1 + ranks['Happy-Go-Lucky'] : 0);
-    specialPerk('Night Person', 'PI', c.night ? 5 : 0);
-    specialPerk('Solar Powered', 'SE', c.night ? 0 : 5);
+    specialPerk('Night Person', 'PI', c.night || equipment.anyTime ? 5 : 0);
+    specialPerk('Solar Powered', 'SE', !c.night || equipment.anyTime ? 5 : 0);
     specialPerk('United Ordeal', attrs, teammates && c.ghoul ? ranks['United Ordeal'] : 0);
     if (c.cloaked) {
       gear[1] += count(0, 'Nocturnal') * 4;
@@ -684,6 +710,7 @@ globalThis.Planner = (() => {
     ammoPlan,
     critical, curve, scaled, diseaseSensitive, perkValue,
     items, attachments, itemStats, slotFor, slotKeys, equip, setItem, interpolate, atLevel, packChoices,
+    variants, baseType, withUnique, clearEffects,
     ranges,
     compute,
     encode,
