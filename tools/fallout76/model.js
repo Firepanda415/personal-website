@@ -368,7 +368,7 @@ globalThis.Planner = (() => {
     Vaccinated: [2, 'vaccinatedbonus', '疾病抗性', 'Disease resist', '%'],
     Bodyguards: [3, 'bodyguardsbonus', '伤害和能量抗性各', 'DR & ER'],
     Inspirational: [3, 'inspirationalselfbonus', '经验值', 'XP', '%'],
-    'Spiritual Healer': [3, 'spiritualhealerselfbonus', '生命恢复速率', 'HP regen'],
+    'Spiritual Healer': [3, 'spiritualhealerselfbonus', '每秒恢复', 'Health regen', ' HP/s'],
     'First Aid': [4, 'firstaidbonus', '治疗针恢复量', 'Stimpak healing', '%'],
     Pharmacist: [4, 'pharmacistbonus', '消辐宁消辐量', 'RadAway removal', '%'],
     'Science!': [4, 'sciencebonus', '能量伤害', 'Energy damage', '%', 100],
@@ -400,6 +400,44 @@ globalThis.Planner = (() => {
     'Pharma Farma': [6, 'pharmafarmabonus', '药物系数', 'Chem factor', '×'],
   };
   const curve = (key, value) => interpolate(data.curves[key], value);
+  const specialScales = {
+    ...scaled,
+    'Lone Wanderer': [3, 'lonewandererdrbonus', '独行减伤', 'Solo damage reduction', '%'],
+    'Lone Wanderer AP': [3, 'lonewandererapregenbonus', '独行 AP 恢复', 'Solo AP regen', '%'],
+    'Junk Shield': [6, 'junkshieldscalebonus', '垃圾抗性倍率', 'Junk resistance multiplier', '×'],
+    disease: [2, 'surv_scalediseasechance_endurance', '基础患病几率倍率', 'Base disease chance multiplier', '×'],
+  };
+  const hpPerEnd = 5, apPerAgi = 10, carryPerStr = 5;
+  function scaleValue(key, x) {
+    const [, source, , , , mult = 1] = specialScales[key];
+    const value = curve(source, x) * mult;
+    if (key === 'Lone Wanderer') return (1 - value) * 100;
+    return key === 'Lead Belly' ? Math.min(100, value) : value;
+  }
+  // See README, SPECIAL breakpoints. Take endpoint differences before rounding, including across tiers.
+  function scalePreview(key, total) {
+    const [i, source] = specialScales[key];
+    const x = total[i], value = (n) => scaleValue(key, n);
+    let points = data.curves[source].map(([n]) => n);
+    if (key === 'disease') points = [1, 10, 15];
+    if (key === 'Lead Belly') {
+      const raw = data.curves[source];
+      const j = raw.findIndex(([, y]) => y >= 100);
+      if (j > 0) {
+        const [a, lo] = raw[j - 1], [b, hi] = raw[j];
+        points = [...points.slice(0, j), a + (100 - lo) * (b - a) / (hi - lo)];
+      }
+    }
+    const base = key === 'LifeGiver' ? hpPerEnd : key === 'Strong Back' ? carryPerStr : 0;
+    const gain = (step) => value(x + step) - value(x) + base * (Math.max(1, x + step) - Math.max(1, x));
+    const bands = points.map((lo, j) => {
+      const hi = points[j + 1];
+      const from = value(lo), to = hi == null ? from : value(hi);
+      const rate = hi == null ? 0 : (to - from) / (hi - lo);
+      return { lo, hi, from, to, rate, active: x >= lo && (hi == null || x < hi) };
+    });
+    return { x, current: value(x), one: gain(1), five: gain(5), bands, base };
+  }
   // SURV_Hunger_Ability and SURV_Thirst_Ability use strict thresholds.
   // AbHungerThirstTier includes the boundary itself. See README, Hunger and thirst.
   function nutrition(p, rank, rads) {
@@ -431,16 +469,14 @@ globalThis.Planner = (() => {
     const c = p.conditions;
     if (c.diseased && diseaseSensitive.includes(key)) return 0;
     if (scaled[key]) {
-      const [i, source, , , , mult = 1] = scaled[key];
-      const value = curve(source, m.total[i]) * mult;
+      const value = scaleValue(key, m.total[scaled[key][0]]);
       if (key === 'Barbarian' && m.bare) return value * 2;
       if (key === 'Bodyguards') return value * m.teammates;
-      if (key === 'Lead Belly') return Math.min(value, 100);
       return value;
     }
     switch (key) {
-      case 'Ironclad': return m.bare ? 0 : (10 + 5 * rank) * (c.matched ? 2 : 1);
-      case 'Junk Shield': return c.junk ? curve('junkshielddrbonus', c.junk) * curve('junkshieldscalebonus', m.total[6]) : 0;
+      case 'Ironclad': return m.bare || !rank ? 0 : (10 + 5 * rank) * (c.matched ? 2 : 1);
+      case 'Junk Shield': return c.junk ? curve('junkshielddrbonus', c.junk) * scaleValue(key, m.total[6]) : 0;
       case 'Nocturnal Fortitude': return c.night || m.equipment.anyTime ? 50 * rank : 0;
       case 'What Rads?': return [0, 50, 75, 100, 300][rank];
       case 'Breathe It In': return -50 * rank;
@@ -465,7 +501,7 @@ globalThis.Planner = (() => {
       values.forEach((v, i) => (res[i] += v));
     };
     const g = m.equipment;
-    add('base', { hp: 245 + 5 * Math.max(1, m.total[2]), ap: 60 + 10 * Math.max(1, m.total[5]) });
+    add('base', { hp: 245 + hpPerEnd * Math.max(1, m.total[2]), ap: 60 + apPerAgi * Math.max(1, m.total[5]) });
     add('equipment', g);
     add('fed', { hp: m.meals.fed.bonus, disease: m.meals.fed.disease });
     add('hydrated', { disease: m.meals.hydrated.disease });
@@ -506,8 +542,27 @@ globalThis.Planner = (() => {
     perk('Breathe It In', (v) => rr(Math.max(v, -res[5])));
     // SURV_DiseaseResistance caps at 100. END separately scales the underlying exposure.
     const disease = Math.min(100, rawDisease);
-    const diseaseScale = curve('surv_scalediseasechance_endurance', m.total[2]);
+    const diseaseScale = scaleValue('disease', m.total[2]);
     return { hp, current: hp * p.hp / 100, ap, carry, res, rows, disease, rawDisease, diseaseScale };
+  }
+  // README, Ironclad comparison. Each column changes only the rank, including for builds at the END limit.
+  function ironcladPreview(p, m) {
+    const ranks = [0, 1, 2, 3].map((r) => perkValue(p, m, 'Ironclad', r));
+    const active = m.ranks.Ironclad || 0;
+    const hit = (res) => res > 0 ? 100 * Math.min(0.99, (100 * 0.15 / res) ** 0.365) : 100;
+    const rows = m.equipment.armorRes.map((armor, i) => {
+      let current = m.vitals.res[i];
+      if (i === 5 && m.ranks['Breathe It In']) {
+        // Reapply the uncapped penalty before flooring each hypothetical radiation resistance.
+        current -= m.vitals.rows.find((r) => r.key === 'Breathe It In').res[i];
+        current += perkValue(p, m, 'Breathe It In', m.ranks['Breathe It In']);
+      }
+      const res = ranks.map((pct) => Math.max(0, current + armor * (pct - ranks[active]) / 100));
+      const damage = i === 5 ? null : res.map(hit);
+      const saved = damage && 100 * (1 - damage[3] / damage[1]);
+      return { res, damage, saved };
+    });
+    return { ranks, active, rows };
   }
   const ammo = index(data.ammo);
   // README, Ammo conversion. Keep tenths until the final division so an exact batch stays whole.
@@ -709,6 +764,7 @@ globalThis.Planner = (() => {
     empty, nutrition,
     ammoPlan,
     critical, curve, scaled, diseaseSensitive, perkValue,
+    specialScales, scalePreview, scaleValue, ironcladPreview, hpPerEnd, apPerAgi, carryPerStr,
     items, attachments, itemStats, slotFor, slotKeys, equip, setItem, interpolate, atLevel, packChoices,
     variants, baseType, withUnique, clearEffects,
     ranges,

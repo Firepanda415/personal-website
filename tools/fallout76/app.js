@@ -4,7 +4,8 @@
     D = globalThis.deckData,
     $ = (id) => document.getElementById(id);
   const ammoTab = 5;
-  const tabHashes = { 1: '#gear', 2: '#food', [ammoTab]: '#ammo' };
+  const tabHashes = { 1: '#gear', 2: '#food', [ammoTab]: '#ammo', 6: '#mechanics' };
+  let scaleKey = 'LifeGiver';
   const linkedTab = () => Number(Object.keys(tabHashes).find((i) => tabHashes[i] === location.hash) || 0);
   const ammo = {
     source: 'RRSpike', target: 'CryoCell', amount: 1000,
@@ -337,6 +338,85 @@
     <div class="scroll compare"><table class="effect-table"><thead><tr><th>${t('卡片', 'Perk')}</th>${builds.map(([plan, , i]) => `<th>${name(plan, i)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div></div>`,
     );
   }
+  const scaleCard = (key) => sourceByName.get(key === 'Lone Wanderer AP' ? 'Lone Wanderer' : key);
+  function specialGuide(p, m, v) {
+    const [i, , cn, en] = P.specialScales[scaleKey];
+    const unit = PerkEffects.scaleUnit(scaleKey, t);
+    const card = scaleCard(scaleKey);
+    const rank = card && p.perks[card.id];
+    const hp = scaleKey === 'LifeGiver';
+    const { x, current, one, five, bands, base } = P.scalePreview(scaleKey, m.total);
+    const format = (n) => unit === '×' ? '×' + num(n) : num(n) + unit;
+    const rate = (n) => {
+      const rounded = Number(n.toFixed(Math.abs(n) < 0.1 ? 4 : 2));
+      return (rounded > 0 ? '+' : '') + rounded + (unit === '%' ? t(' 个百分点', ' pp') : unit);
+    };
+    const attrs = letters.map((letter, j) =>
+      `<button type="button" class="co${j}" data-act="scalestat:${j}" aria-pressed="${i === j}" aria-label="${attribute(j)} ${num(m.total[j])}">
+        <b>${letter}</b><span>${attribute(j)}</span><strong>${num(m.total[j])}</strong></button>`).join('');
+    const choices = Object.entries(P.specialScales).filter(([, spec]) => spec[0] === i).map(([key, spec]) => {
+      const c = scaleCard(key);
+      const title = c ? text(c) + (key.startsWith('Lone Wanderer') ? ' · ' + (key.endsWith(' AP') ? 'AP' : t('减伤', 'DR %')) : '')
+        : t(spec[2], spec[3]);
+      return `<button type="button" class="chip" data-act="scale:${esc(key)}" aria-pressed="${scaleKey === key}">${title}${c && p.perks[c.id] ? ' ★' : ''}</button>`;
+    }).join('');
+    const extra = {
+      0: t(`每点力量增加 ${P.carryPerStr} 负重上限。`, `Each STR adds ${P.carryPerStr} carry capacity.`),
+      2: t(`每点耐力增加 ${P.hpPerEnd} 基础 HP。`, `Each END adds ${P.hpPerEnd} base HP.`),
+      5: t(`每点敏捷增加 ${P.apPerAgi} 基础 AP。`, `Each AGI adds ${P.apPerAgi} base AP.`),
+    }[i] || '';
+    const note = {
+      Bodyguards: t('表中为每名队友提供的加成。', 'The table shows the bonus per teammate.'),
+      Barbarian: t('无甲时卡片加成翻倍。', 'The perk bonus doubles when unarmored.'),
+      'Junk Shield': t('运气倍率乘以所带垃圾提供的基础抗性。', 'Luck multiplies the base resistance from carried junk.'),
+      disease: t('倍率越低，基础患病几率越低。尸鬼免疫疾病。', 'A lower multiplier reduces the base chance of disease. Ghouls are immune.'),
+      'Spiritual Healer': t(`持续组队 30 秒，最多恢复 ${num(current * 30)} HP。`, `Up to ${num(current * 30)} HP over 30 seconds on a team.`),
+    }[scaleKey] || '';
+    const live = rank && (!Object.hasOwn(P.scaled, scaleKey) || ['Bodyguards', 'Barbarian', 'Spiritual Healer',
+      'Inspirational', 'Serendipity', 'Evasive', ...P.diseaseSensitive].includes(scaleKey));
+    const rows = bands.map(({ lo, hi, from, to, rate: per, active }) =>
+      `<tr class="${active ? 'in-band' : ''}"><th scope="row">${num(lo)}${hi == null ? '+' : '–' + num(hi)}
+        ${active ? `<small>${t('当前', 'Now')}</small>` : ''}</th>
+        <td>${format(from)}${hi == null ? '' : ' → ' + format(to)}</td><td>${rate(per)}</td>
+        ${base ? `<td>${signed(base + per)}</td>` : ''}
+        ${hp ? `<td>${signed((base + per) * p.hp / 100)}</td>` : ''}</tr>`).join('');
+    const delta = (n, gain) => `<div><small>${attribute(i)} +${n}${base ? t(' · 含基础', ' · incl. base') : ''}</small>
+      <strong>${rate(gain)}${hp ? ' HP' : ''}</strong>${hp ? `<span>${p.hp}% HP · ${signed(gain * p.hp / 100)}</span>` : ''}</div>`;
+    return section(t('SPECIAL 属性分段加成', 'SPECIAL gains by range'),
+      `<div class="pad growth co${i}">
+        <div class="stat-picks">${attrs}</div>
+        <div class="chips">${choices}</div>
+        <div class="growth-head"><b>${attribute(i)} ${num(x)} · ${t(cn, en)}</b>
+          ${card ? button('inspect:' + card.id, text(card) + ' ↗', 'link') : ''}</div>
+        <div class="gain-strip"><div><small>${card ? t('卡片基础加成', 'Base perk effect') : t('当前倍率', 'Current multiplier')}</small>
+          <strong>${format(current)}</strong><span>${rank ? t('已装备', 'Equipped') : card ? t('未装备 · 预览', 'Preview · unequipped') : ''}</span></div>
+          ${delta(1, one)}${delta(5, five)}</div>
+        <p class="scale-note">${extra} ${note} ${base ? t('合计包含基础值与所选卡片加成。', 'Totals include the base gain and selected perk.') : ''}
+          ${x < 1 ? t('属性低于 1 时，卡片按 1 点计算。', 'Below 1, the perk uses its value at 1.') : ''}
+          ${live ? resultLine(v.perk(card, rank)) : ''}</p>
+        <div class="scroll"><table class="bands"><thead><tr><th>${attribute(i)}</th><th>${t('区间起止值', 'Start → end')}</th>
+          <th>${t('每点变化', 'Per point')}</th>${base ? `<th>${t('每点合计', 'Total per point')}</th>` : ''}
+          ${hp ? `<th>${p.hp}% HP · ${t('每点可用生命', 'Usable HP per point')}</th>` : ''}</tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="fine">${t('★ 表示已装备。表格按总属性预览单项基础效果，假设满足触发条件。跨段时分段计算，达到分界值后，下一点按新区间计算。', '★ marks equipped perks. Each preview uses total SPECIAL and assumes the effect can trigger. Gains across ranges include each part. At a boundary the next point uses the new rate.')}</p>
+      </div>`);
+  }
+  function ironcladGuide(p, m) {
+    const { ranks, active, rows } = P.ironcladPreview(p, m);
+    const title = t('铁甲衣 · 抗性与承伤', 'Ironclad · Resistance and damage taken');
+    const matched = p.conditions.matched ? t('已勾选「同套护甲」', 'Matching set selected') : t('未勾选「同套护甲」', 'Matching set off');
+    const link = button('inspect:' + sourceByName.get('Ironclad').id, t('查看卡片', 'View perk'), 'mini');
+    if (!m.equipment.armorRes.some(Boolean)) return section(title,
+      `<div class="pad">${t('在「传奇装备」选择护甲后，这里会对比铁甲衣各级的抗性和预计承伤。', 'Choose armor under Gear to compare resistance and damage taken at each Ironclad rank.')}</div>`, link);
+    const headers = ranks.map((pct, r) => `<th scope="col" class="${r === active ? 'in-band' : ''}">${r ? r + '★' : t('未装备', 'Off')} · +${pct}%</th>`).join('');
+    const body = rows.map(({ res, damage, saved }, j) =>
+      `<tr><th scope="row">${resistNames()[j]}</th>${res.map((x, r) => `<td class="${r === active ? 'in-band' : ''}">${num(x)}
+        <small>${damage ? num(damage[r]) + ' HP' : '–'}</small></td>`).join('')}<td><b>${saved == null ? '–' : num(saved) + '%'}</b></td></tr>`).join('');
+    return section(title, `<div class="pad growth co2">
+      <p class="hint">${matched} · ${t('固定总属性和其他加成，只改变铁甲衣等级。每格上方是总抗性，下方是单次受到 100 点该类伤害时预计损失的 HP。', 'Only Ironclad rank changes. Each cell shows total resistance above and estimated HP lost below for a 100 damage hit of that type.')}</p>
+      <div class="scroll"><table class="armor-ranks"><thead><tr><th>${t('伤害类型', 'Damage type')}</th>${headers}<th>${t('1★ → 3★ 少受伤害', 'Less damage at 3★ vs 1★')}</th></tr></thead><tbody>${body}</tbody></table></div>
+      <p class="fine">${t('铁甲衣只提高护甲和改件提供的抗性。「同套护甲」使加成翻倍。按无穿甲的直接伤害估算，未计入偏转、闪避和额外减伤。辐射只列抗性。', 'Ironclad increases resistance from armor and fitted mods. A matching set doubles the bonus. Estimates assume a direct hit without armor penetration, deflection, evasion or further reductions. Radiation shows resistance only.')}
+        <a href="https://fallout76.wiki/wiki/glossary" target="_blank" rel="noreferrer">${t('抗性公式', 'Resistance formula')} ↗</a></p></div>`, link);
+  }
   function mechanics(p, m, v) {
     const article = (title, reading, content, perks) =>
       section(
@@ -472,7 +552,8 @@
       ['fallout-76-the-backwoods-release-notes', t('内衣与词条', 'Underarmor & mods')],
       ['fallout-76-world-pets-release-notes', t('最新词条调整', 'Elemental mods')],
     ];
-    return `<div class="pair guide">${limb + stagger + onslaught + impair + more + low}</div><div class="actions references">${t('官方更新说明', 'Official notes')} ${links.map(([slug, label]) => `<a href="https://fallout.bethesda.net/en-US/news/${slug}" target="_blank" rel="noreferrer">${label} ↗</a>`).join('')}</div>`;
+    return specialGuide(p, m, v) + ironcladGuide(p, m) +
+      `<div class="pair guide">${limb + stagger + onslaught + impair + more + low}</div><div class="actions references">${t('官方更新说明', 'Official notes')} ${links.map(([slug, label]) => `<a href="https://fallout.bethesda.net/en-US/news/${slug}" target="_blank" rel="noreferrer">${label} ↗</a>`).join('')}</div>`;
   }
   function normal(p, m) {
     const chosen = Array.from(P.cards.values())
@@ -1252,7 +1333,7 @@
       text(c),
       `<div class="pad"><p>${alt(c)}　·　${attribute(c.a)}　·　${c.g ? t('传奇卡', 'Legendary') : 'Lv. ' + c.l}</p>
  ${c.d.map((pair, r) => button('rank:' + id + ':' + (r + 1), `<b>${'★'.repeat(r + 1)}　${c.g ? [0, 50, 150, 300][r] + t(' 卡片币', ' coins') : c.c[r] + t(' 点', ' pt')}</b><span>${esc(pair[zh ? 1 : 0])}</span>${preview(r + 1)}<small>${esc(pair[zh ? 0 : 1])}</small>`, 'option ' + (val().perks[id] === r + 1 ? 'checked' : ''))).join('')}
- ${points ? `<p class="fine">${estimate()}</p><div class="scroll"><table class="knots"><tbody><tr><th>${attribute(spec[0])}</th>${points.map(([x]) => `<td>${x}</td>`).join('')}</tr><tr><th>${t('基础效果', 'Base effect')}</th>${points.map(([, y]) => `<td>${num(c.n[0] === 'Lead Belly' ? Math.min(y, 100) : y * (spec[5] || 1))}${spec[4] || ''}</td>`).join('')}</tr></tbody></table></div>` : ''}</div>`,
+ ${points ? `<p class="fine">${estimate()}</p><div class="scroll"><table class="knots"><tbody><tr><th>${attribute(spec[0])}</th>${points.map(([x]) => `<td>${x}</td>`).join('')}</tr><tr><th>${t('基础效果', 'Base effect')}</th>${points.map(([x]) => `<td>${num(P.scaleValue(c.n[0], x))}${PerkEffects.scaleUnit(c.n[0], t)}</td>`).join('')}</tr></tbody></table></div>` : ''}</div>`,
     );
   }
   function pick(j, k) {
@@ -1372,6 +1453,16 @@
       dirty = true;
       render();
     };
+    if (act === 'scale' || act === 'scalestat') {
+      if (act === 'scale') scaleKey = k;
+      else if (P.specialScales[scaleKey][0] !== +k) {
+        const keys = Object.keys(P.specialScales).filter((key) => P.specialScales[key][0] === +k);
+        scaleKey = +k === 2 ? 'LifeGiver' : keys.find((key) => p.perks[scaleCard(key)?.id]) || keys[0];
+      }
+      render();
+      document.querySelector(`[data-act="${el.dataset.act}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     if (act === 'previewlucky') {
       previewLucky = !previewLucky;
       render();

@@ -1086,7 +1086,97 @@ dialog .choices {
   background: #edf7ee;
   box-shadow: inset 3px 0 #5b9987;
 }
+.growth {
+  font-variant-numeric: tabular-nums;
+}
+.stat-picks, .gain-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 7px;
+}
+.stat-picks button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1px 9px;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid var(--ac);
+  padding: 9px;
+  font-size: .86rem;
+  text-align: left;
+  background: var(--paper);
+}
+.stat-picks b {
+  grid-row: span 2;
+  color: var(--ac);
+  font-size: 1.6rem;
+}
+.stat-picks strong { font-size: 1.05rem; }
+.stat-picks button:hover, .stat-picks button[aria-pressed=true] {
+  background: var(--bg);
+  border-color: var(--ac);
+}
+.growth .chips { margin: 14px 0; }
+.growth .chip { font-size: .9rem; }
+.growth .chip[aria-pressed=true] {
+  background: var(--ac);
+  border-color: var(--ac);
+  color: white;
+}
+.growth-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.gain-strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #143e44;
+  color: #f4faf6;
+  border-radius: 8px;
+  padding: 13px 0;
+}
+.gain-strip > div { padding: 0 14px; }
+.gain-strip > div + div { border-left: 1px solid #4c7174; }
+.gain-strip strong {
+  display: block;
+  font-size: 1.25rem;
+  color: var(--gold);
+}
+.gain-strip span, .gain-strip small { color: #e2f3ec; font-size: .86rem; }
+.scale-note { margin: 9px 0; font-size: .9rem; }
+.scale-note:empty { display: none; }
+.growth .in-band, .growth .in-band th {
+  color: var(--ink);
+  background: var(--bg);
+  font-weight: 700;
+}
+.bands th small { margin-left: 7px; color: var(--ink); }
+.armor-ranks small { display: block; color: var(--muted); }
+.armor-ranks td { white-space: nowrap; }
+.armor-ranks td:last-child { color: var(--teal); }
+.growth p.fine { margin: 10px 0 0; }
+@media (max-width: 950px) {
+  .stat-picks button { display: flex; flex-direction: column; text-align: center; padding: 6px 2px; }
+}
+@media (max-width: 660px) {
+  .growth { padding: 10px; }
+  .stat-picks { gap: 3px; }
+  .stat-picks span { display: none; }
+  .stat-picks strong { font-size: .78rem; }
+  .stat-picks b { font-size: 1.1rem; }
+  .gain-strip { gap: 0; }
+  .gain-strip > div { padding: 0 7px; }
+  .gain-strip span, .gain-strip small, .growth .chip { font-size: .8rem; }
+  .gain-strip strong { font-size: 1rem; }
+  .growth td, .growth th { padding: 7px 4px; font-size: .83rem; }
+  .bands th small { display: block; margin-left: 0; }
+  .growth tr > th:first-child { white-space: normal; }
+}
 .guide {
+  margin-top: 16px;
   align-items: stretch;
 }
 .guide p {

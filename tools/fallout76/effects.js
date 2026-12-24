@@ -2,6 +2,7 @@ globalThis.PerkEffects = (() => {
   'use strict';
   const { scaled, curve, perkValue, diseaseSensitive } = Planner;
   const n = (x) => Number(x.toFixed(2));
+  const scaleUnit = (key, t) => key === 'Spiritual Healer' ? t(' HP/秒', ' HP/s') : Planner.specialScales[key][4] || '';
   const attributes = ['STR', 'PER', 'END', 'CHA', 'INT', 'AGI', 'LCK'];
   const onslaught = {
     'Gunslinger Expert': 3,
@@ -67,7 +68,6 @@ globalThis.PerkEffects = (() => {
     };
     const stat = (i) =>
       t(['力量', '感知', '耐力', '魅力', '智力', '敏捷', '运气'][i], attributes[i]) + ' ' + n(m.total[i]);
-    const calc = (key, i) => curve(key, m.total[i]);
     const perk = (card, r) => {
       const key = card.n[0];
       if (
@@ -113,7 +113,8 @@ globalThis.PerkEffects = (() => {
       )
         return off(t('需要高荧光值', 'Requires high Glow'));
       if (scaled[key]) {
-        const [i, , zh, en, unit = ''] = scaled[key];
+        const [i, , zh, en] = scaled[key];
+        const unit = scaleUnit(key, t);
         const v = perkValue(p, m, key, r);
         let from = stat(i);
         if (key === 'Barbarian' && m.bare) from += t(' · 无甲 ×2', ' · Unarmored ×2');
@@ -190,10 +191,10 @@ globalThis.PerkEffects = (() => {
             : stat(3) +
                 ' → ' +
                 t('减伤 ', 'Damage reduction ') +
-                n((1 - calc('lonewandererdrbonus', 3)) * 100) +
+                n(Planner.scaleValue(key, m.total[3])) +
                 '% · ' +
                 t('行动点恢复 +', 'AP regen +') +
-                n(calc('lonewandererapregenbonus', 3)) +
+                n(Planner.scaleValue('Lone Wanderer AP', m.total[3])) +
                 '%';
         case 'Iron Fist':
           return (
@@ -438,5 +439,5 @@ globalThis.PerkEffects = (() => {
     };
     return { perk, mod, meterText, rejuvenated, count, maxStacks, reverse, storm, maxStorm, impaired };
   }
-  return { view, curve, scaled };
+  return { view, curve, scaled, scaleUnit };
 })();
