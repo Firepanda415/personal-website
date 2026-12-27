@@ -573,6 +573,14 @@ export const elsewhere = [
     "description": "Skills for research planning, scientific computing, writing, and review."
   },
   {
+    "title": "KeyTempo",
+    "description": "Record keystrokes and mouse clicks on Windows, edit the timing, and queue scripts to run in order.",
+    "links": [
+      ["Download for Windows (.exe)", "https://github.com/Firepanda415/keyboard-script-creator/releases/latest/download/KeyTempo.exe"],
+      ["GitHub", "https://github.com/Firepanda415/keyboard-script-creator"]
+    ]
+  },
+  {
     "title": "Starfield Skill Planner",
     "url": "https://mqzh.science/sfskills/",
     "description": "Plan Starfield character builds and export console commands, in English or Chinese."
@@ -581,6 +589,14 @@ export const elsewhere = [
     "title": "Fallout 76 Perk Planner",
     "url": "https://mqzh.science/fallout76/",
     "description": "Choose perks and legendary gear in English or Simplified Chinese. Compare builds and save them to a local file."
+  },
+  {
+    "title": "Pocket76 · Pip-Boy Weight Breakdown",
+    "description": "This Fallout 76 mod shows estimated weights for nine categories in two rows below the Pip-Boy item list.",
+    "links": [
+      ["Nexus Mods", "https://www.nexusmods.com/fallout76/mods/4703"],
+      ["GitHub", "https://github.com/Firepanda415/Pocket76"]
+    ]
   },
   {
     "title": "Stellaris Atlas",

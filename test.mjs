@@ -17,6 +17,15 @@ test('pages build with valid structure and links', async () => {
   }
   const home = await readFile(new URL('dist/index.html', import.meta.url), 'utf8');
   assert.ok(home.includes('href="https://mqzh.science/fallout76/"'));
+  const entries = home.split('<li>').map(item => item.split('</li>')[0]);
+  for (const [name, urls] of [
+    ['Pocket76', ['https://www.nexusmods.com/fallout76/mods/4703', 'https://github.com/Firepanda415/Pocket76']],
+    ['KeyTempo', ['https://github.com/Firepanda415/keyboard-script-creator/releases/latest/download/KeyTempo.exe', 'https://github.com/Firepanda415/keyboard-script-creator']]
+  ]) {
+    const entry = entries.find(item => item.includes(`>${name}`));
+    assert.ok(entry, `Missing ${name} on the homepage`);
+    for (const url of urls) assert.ok(entry.includes(`href="${url}"`), `${name}: missing ${url}`);
+  }
   const falloutUrl = new URL('dist/fallout76/index.html', import.meta.url);
   const fallout = await readFile(falloutUrl, 'utf8');
   assert.match(fallout, /Fallout 76 Perk Planner/);
