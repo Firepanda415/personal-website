@@ -1,71 +1,80 @@
-"""Synthesize narration with Kokoro and record sentence timings.
-
-Each segment becomes one WAV file. Sentences inside a segment are separated by
-a short pause, and their start and end times are written to timing.json so the
-scene can sync animations and subtitles to the speech.
-Unchanged segments are reused from the cache.
-"""
-import hashlib
+"""One cue per spoken sentence. Keep unaffected takes when a line changes."""
 import json
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
-RATE = 24_000
+RATE = 24000
 VOICE = "am_puck"
-SPEED = 1.08
-SENTENCE_GAP = 0.28
-
+SPEED = 1.0
 _pipeline = None
 
 
-def _speak(text, voice, speed):
+def _speak(text):
     global _pipeline
     if _pipeline is None:
         from kokoro import KPipeline
         _pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
-    chunks = [np.asarray(audio) for _, _, audio in _pipeline(text, voice=voice, speed=speed, split_pattern=None)]
-    return np.concatenate(chunks)
+    pieces = [np.asarray(result.audio) for result in
+              _pipeline(text, voice=VOICE, speed=SPEED, split_pattern=None)]
+    wave = np.concatenate(pieces)
+    loud = np.flatnonzero(np.abs(wave) > 1e-3)
+    pad = round(RATE * .055)
+    return wave[max(0, loud[0]-pad):loud[-1]+pad]
 
 
-def _trim(audio, threshold=1e-3, pad=0.04):
-    """Remove leading and trailing silence, keeping a short pad."""
-    loud = np.flatnonzero(np.abs(audio) > threshold)
-    if loud.size == 0:
-        return audio
-    lo = max(loud[0] - int(pad * RATE), 0)
-    hi = min(loud[-1] + int(pad * RATE), audio.size)
-    return audio[lo:hi]
+def synthesize(script, folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    takes = folder / "takes.json"
+    old = json.loads(takes.read_text()) if takes.exists() else {}
+    current, audio, shots = {}, [], []
+    elapsed = 0
+
+    def append(samples):
+        nonlocal elapsed
+        audio.append(samples)
+        elapsed += len(samples)
+
+    def pause(seconds):
+        append(np.zeros(round(seconds * RATE), dtype=np.float32))
+
+    for key, lines in script.items():
+        shot = dict(key=key, start=elapsed/RATE, lines=[])
+        pause(.48)
+        for i, line in enumerate(lines):
+            text, spoken = (line, line) if isinstance(line, str) else line
+            name = f"{key}-{i}"
+            wav = folder / (name + ".wav")
+            spec = [spoken, VOICE, SPEED]
+            if old.get(name) != spec or not wav.exists():
+                sf.write(wav, _speak(spoken), RATE)
+                print(name, spoken, flush=True)
+            current[name] = spec
+            wave, rate = sf.read(wav, dtype="float32")
+            assert rate == RATE
+            start = elapsed / RATE
+            append(wave)
+            shot["lines"].append([start, elapsed/RATE, text])
+            pause(.29)
+        if key == next(reversed(script)):
+            # Adjust only the silent hold so the browser and both site labels
+            # get exactly the same whole-second duration, even at half seconds.
+            stop = round(elapsed/RATE + .97)*RATE
+            append(np.zeros(stop-elapsed, dtype=np.float32))
+        else:
+            pause(.35)
+        shot["end"] = elapsed/RATE
+        shots.append(shot)
+        takes.write_text(json.dumps(old | current, indent=2))
+    sf.write(folder / "voice.wav", np.concatenate(audio), RATE)
+    (folder / "timing.json").write_text(json.dumps(shots, indent=2, ensure_ascii=False))
+    return shots
 
 
-def synthesize(segments, out_dir, voice=VOICE, speed=SPEED):
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    timing_path = out_dir / "timing.json"
-    old = json.loads(timing_path.read_text()) if timing_path.exists() else {}
-    timing = {}
-    for key, sentences in segments:
-        spoken = [s.get("say", s["text"]) for s in sentences]
-        digest = hashlib.sha256(json.dumps([voice, speed, SENTENCE_GAP, spoken]).encode()).hexdigest()[:16]
-        wav = out_dir / f"{key}.wav"
-        if key in old and old[key]["hash"] == digest and wav.exists():
-            # The audio is unchanged, but the subtitle text may have been edited.
-            timing[key] = {**old[key], "sentences": [{**span, "text": sentence["text"]}
-                                                     for span, sentence in zip(old[key]["sentences"], sentences)]}
-            continue
-        pieces, spans, t = [], [], 0.0
-        gap = np.zeros(int(SENTENCE_GAP * RATE), dtype=np.float32)
-        for i, (sentence, say) in enumerate(zip(sentences, spoken)):
-            audio = _trim(_speak(say, voice, speed)).astype(np.float32)
-            if i:
-                pieces.append(gap)
-                t += gap.size / RATE
-            spans.append({"text": sentence["text"], "start": round(t, 3), "end": round(t + audio.size / RATE, 3)})
-            pieces.append(audio)
-            t += audio.size / RATE
-        sf.write(wav, np.concatenate(pieces), RATE)
-        timing[key] = {"hash": digest, "file": wav.name, "duration": round(t, 3), "sentences": spans}
-        print(f"{key}: {t:.1f} s")
-    timing_path.write_text(json.dumps(timing, indent=1, ensure_ascii=False))
-    return timing
+if __name__ == "__main__":
+    import importlib
+    import sys
+    for video in sys.argv[1:]:
+        synthesize(importlib.import_module(f"{video}.narration").SCRIPT,
+                   Path(__file__).parent / "build" / "films" / video)

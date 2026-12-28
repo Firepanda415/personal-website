@@ -4,7 +4,9 @@ channels:
   - nodefaults
 dependencies:
   - python>=3.12,<3.13
-  - manim>=0.19
+  - pycairo
+  - pillow
+  - numpy>=2.0
   - ffmpeg
   - typst>=0.15
   - scipy

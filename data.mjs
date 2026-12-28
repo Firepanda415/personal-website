@@ -50,7 +50,7 @@ export const papers = {
     "explainer": {
       "video": "explainers/downfolding.mp4",
       "poster": "explainers/downfolding.jpg",
-      "duration": "3:46"
+      "duration": "2:10"
     }
   },
   "hybrid": {
@@ -96,7 +96,7 @@ export const papers = {
     "explainer": {
       "video": "explainers/gcim.mp4",
       "poster": "explainers/gcim.jpg",
-      "duration": "3:52"
+      "duration": "1:55"
     }
   },
   "gcm": {
@@ -147,7 +147,7 @@ export const papers = {
     "explainer": {
       "video": "explainers/deeponet.mp4",
       "poster": "explainers/deeponet.jpg",
-      "duration": "5:26"
+      "duration": "1:58"
     }
   },
   "hhl": {
@@ -198,7 +198,7 @@ export const papers = {
     "explainer": {
       "video": "explainers/bayesian.mp4",
       "poster": "explainers/bayesian.jpg",
-      "duration": "6:07"
+      "duration": "2:15"
     }
   },
   "power": {
@@ -334,7 +334,7 @@ export const papers = {
     "explainer": {
       "video": "explainers/lchs.mp4",
       "poster": "explainers/lchs.jpg",
-      "duration": "4:21"
+      "duration": "1:59"
     }
   },
   "qflow": {
@@ -362,7 +362,7 @@ export const papers = {
     "explainer": {
       "video": "explainers/qflow.mp4",
       "poster": "explainers/qflow.jpg",
-      "duration": "5:33"
+      "duration": "2:32"
     }
   },
   "qhd": {
@@ -464,7 +464,7 @@ export const projects = [
     "explainer": {
       "video": "explainers/nwqlib.mp4",
       "poster": "explainers/nwqlib.jpg",
-      "duration": "4:53"
+      "duration": "1:53"
     }
   },
   {

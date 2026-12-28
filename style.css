@@ -17,7 +17,33 @@
 .elsewhere-entry a:hover{color:var(--ink)}
 @media(max-width:760px){.reading{grid-template-columns:1fr;gap:8px}}
 
-.explainer{margin:20px 0 0}.explainer-link{display:block;position:relative;background:var(--wash);border:1px solid var(--line);text-decoration:none}.explainer-link img{display:block;width:100%;height:auto;aspect-ratio:16/9}.explainer-play{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:var(--accent);box-shadow:0 1px 6px rgba(36,43,45,.25);transition:transform .15s}.explainer-play::after{content:'';position:absolute;left:18px;top:14px;border-style:solid;border-width:9px 0 9px 14px;border-color:transparent transparent transparent var(--paper)}.explainer-link:hover .explainer-play{transform:scale(1.08)}.explainer-time{position:absolute;right:6px;bottom:6px;padding:1px 6px;font-size:10px;letter-spacing:.4px;color:var(--paper);background:var(--ink)}.explainer figcaption{margin-top:9px;font-size:12px;line-height:1.5;color:var(--muted)}.explainer figcaption .index{display:block;margin-bottom:3px;color:var(--accent)}.explainer-dialog{width:min(1120px,94vw);max-height:94vh;padding:0;border:0;background:var(--ink);color:var(--paper)}.explainer-dialog::backdrop{background:rgba(20,24,25,.75)}.explainer-dialog video{display:block;width:100%;max-height:calc(94vh - 48px);aspect-ratio:16/9;background:#000}.explainer-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 16px}.explainer-title{margin:0;font-size:13px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.explainer-close{flex:none;background:none;border:0;padding:4px 0;color:inherit;font-size:13px;cursor:pointer}.explainer-close:hover{color:#e4d5d6}
+.explainer{margin:20px 0 0}.explainer-link{display:block;position:relative;background:var(--wash);border:1px solid var(--line);text-decoration:none}.explainer-link img{display:block;width:100%;height:auto;aspect-ratio:16/9}.explainer-play{position:absolute;left:5%;bottom:7%;width:12%;aspect-ratio:1;border-radius:50%;background:var(--accent);transition:transform .15s}.explainer-play::after{content:'';position:absolute;inset:29% 28% 29% 38%;background:var(--paper);clip-path:polygon(0 0,100% 50%,0 100%)}.explainer-link:hover .explainer-play{transform:scale(1.08)}.explainer-time{position:absolute;right:6px;bottom:6px;padding:1px 6px;font-size:10px;letter-spacing:.4px;color:var(--paper);background:var(--ink)}.explainer figcaption{margin-top:9px;font-size:12px;line-height:1.5;color:var(--muted)}.explainer figcaption .index{display:block;margin-bottom:3px;color:var(--accent)}
+/* Native transport controls need their own space below the burned-in captions. */
+.explainer-dialog{
+  --controls:72px;
+  --bar:48px;
+  --available:94vh;
+  --movie:min(1120px,94vw,calc((var(--available) - var(--bar) - var(--controls))*16/9));
+  width:var(--movie);max-width:none;max-height:var(--available);padding:0;border:0;
+  background:var(--ink);color:var(--paper)
+}
+@supports(height:100dvh){.explainer-dialog{--available:94dvh}}
+.explainer-dialog::backdrop{background:rgba(20,24,25,.75)}
+.explainer-dialog video{
+  display:block;width:100%;height:calc(var(--movie)*9/16 + var(--controls));
+  object-fit:contain;object-position:top;background:var(--ink)
+}
+/* Vertical padding would move the native controls up with the picture. */
+.explainer-dialog video:fullscreen{
+  height:100%;background:#000;
+  padding-inline:max(0px,calc(50vw - (100vh - var(--controls))*8/9));
+  object-position:50% calc(50% - var(--controls)/2)
+}
+.explainer-bar{display:flex;height:var(--bar);align-items:center;justify-content:space-between;gap:16px;padding:0 16px}
+.explainer-title{margin:0;font-size:13px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.explainer-bar form{flex:none}
+.explainer-close{white-space:nowrap;background:none;border:0;padding:8px 0;color:inherit;font-size:13px;cursor:pointer}
+.explainer-close:hover{color:#e4d5d6}
 @media(max-width:760px){.explainer{max-width:360px}}
 @media print{.explainer{display:none}}
 .explainer-index+.elsewhere{margin-top:0}.video-links{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}.elsewhere-list .video-link{display:inline-flex;align-items:baseline;gap:8px;font-size:14px;font-weight:400;line-height:1.5;color:var(--muted);text-decoration:none}.elsewhere-list .video-link:hover{color:var(--accent)}.video-play{flex:none;font-size:10px;color:var(--accent)}.video-time{flex:none;font-size:11px;color:var(--muted)}

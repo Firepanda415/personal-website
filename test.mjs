@@ -1,8 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, access, stat } from 'node:fs/promises';
+import { readFile, access, open, stat } from 'node:fs/promises';
 import { build, escape, link } from './build.mjs';
 import { projects, papers } from './data.mjs';
+
+// FFmpeg writes a fast-start MP4 with a version 0 movie header. Read its
+// presentation duration without requiring the animation toolchain in site CI.
+async function movieSeconds(path) {
+  const file = await open(path);
+  try {
+    const header = Buffer.alloc(256);
+    await file.read(header, 0, header.length, 0);
+    const mvhd = header.indexOf('mvhd');
+    assert.ok(mvhd >= 0 && header[mvhd+4] === 0, `Missing fast-start movie header in ${path}`);
+    const ticksPerSecond = header.readUInt32BE(mvhd+16);
+    return header.readUInt32BE(mvhd+20) / ticksPerSecond;
+  } finally {
+    await file.close();
+  }
+}
 
 test('pages build with valid structure and links', async () => {
   const tools = await build();
@@ -88,8 +104,16 @@ test('pages build with valid structure and links', async () => {
     for (const key of ['video','poster']) {
       assert.ok((await stat(new URL(`dist/${explainer[key]}`,import.meta.url))).size > 0,`Missing explainer ${key}: ${explainer[key]}`);
     }
-    assert.match(html,new RegExp(`data-explainer="${explainer.video}\\?v=[0-9a-f]{10}"`));
-    assert.match(explainer.duration,/^\d+:\d\d$/);
+    const seconds = await movieSeconds(new URL(`dist/${explainer.video}`,import.meta.url));
+    const [minutes, remainder] = explainer.duration.split(':').map(Number);
+    assert.match(explainer.duration,/^\d+:[0-5]\d$/);
+    assert.equal(seconds, 60*minutes + remainder, explainer.video);
+    for (const [page, timeClass] of [[home, 'video-time'], [html, 'explainer-time']]) {
+      const link = page.split(`data-explainer="${explainer.video}?v=`)[1]?.split('</a>')[0];
+      assert.ok(link, `Missing player for ${explainer.video}`);
+      assert.match(link, /^[0-9a-f]{10}"/);
+      assert.ok(link.includes(`class="${timeClass}">${explainer.duration}</span>`), explainer.video);
+    }
   }
 });
 

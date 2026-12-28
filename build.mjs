@@ -57,7 +57,7 @@ const media = path => { if (!/^explainers\/[a-z0-9-]+\.(mp4|jpg)$/.test(path)) t
 
 function explainer(p) {
   const e = p.explainer;
-  return `<figure class="explainer"><a class="explainer-link" href="${versioned(media(e.video))}" data-explainer="${versioned(media(e.video))}" data-title="${escape(p.title)}" aria-label="Play explainer animation (${escape(e.duration)}): ${escape(p.title)}"><img src="${versioned(media(e.poster))}" alt="" width="640" height="360" loading="lazy"><span class="explainer-play" aria-hidden="true"></span><span class="explainer-time">${escape(e.duration)}</span></a><figcaption><span class="index">Animated explainer</span>${escape(p.title)}</figcaption></figure>`;
+  return `<figure class="explainer"><a class="explainer-link" href="${versioned(media(e.video))}" data-explainer="${versioned(media(e.video))}" data-title="${escape(p.title)}" aria-label="Play explainer animation (${escape(e.duration)}): ${escape(p.title)}"><img src="${versioned(media(e.poster))}" alt="" width="960" height="540" loading="lazy"><span class="explainer-play" aria-hidden="true"></span><span class="explainer-time">${escape(e.duration)}</span></a><figcaption><span class="index">Animated explainer</span>${escape(p.title)}</figcaption></figure>`;
 }
 
 // A project's explainer videos: the project's own video, if any, then one for each related paper that has one.

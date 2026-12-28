@@ -1,41 +1,32 @@
-# Explainer animations
+# Research explainers
 
-This folder builds the narrated explainer videos shown in the project column of the Projects page, below the project diagram. Each video has its own folder, such as `lchs/`, with the narration, the data it plots, and a [Manim](https://www.manim.community/) scene. Shared pieces sit at this level:
+Each film has a `narration.py` script and a `scene.py` storyboard. [Sources and calculations](SOURCES.md) maps the shots to paper figures, numerical inputs and software versions. The website serves the encoded films and posters from `explainers/` on the About and Projects pages.
 
-- `house_style.py`: site colors, IBM Plex Sans text, Typst mathematics, narration timing, and burned-in subtitles.
-- `tts.py`: speech synthesis with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), voice `am_puck` at speed 1.08.
-- `finish.py`: web encoding and poster image.
-- `render.py`: runs all three steps for one video.
+## Render
 
-## Setup
+From the website root, use the animation environment. It contains Python 3.12, Cairo for vector drawing, Pillow for IBM Plex text, Typst for equations, Kokoro for speech, and FFmpeg for encoding and verification.
 
 ```sh
 conda env create -f animations/environment.yml
 conda activate personal-website-animations
-```
-
-The first synthesis downloads the Kokoro-82M model (about 330 MB) from Hugging Face. The fonts in `fonts/` are IBM Plex Sans under the SIL Open Font License (`fonts/OFL.txt`).
-
-## Build a video
-
-```sh
 cd animations
-python render.py lchs --preview
-python render.py lchs
+python render.py qflow --sheets
+python render.py qflow --preview
+python render.py qflow
 ```
 
-The preview writes a 480p check to `build/preview/`. The full build writes a 1080p, 30 fps video to `../explainers/lchs.mp4`, together with a poster image (`.jpg`), and prints the video length. Copy that length into the paper's `explainer.duration` in `data.mjs`. Subtitles are drawn into the video in a strip below the animation, one line per part of a narrated sentence. Synthesis reuses cached audio for unchanged narration segments.
+The first synthesis needs the [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) model and its English language resources. The bundled IBM Plex Sans faces use the [SIL Open Font License](fonts/OFL.txt).
 
-The LCHS scene plots squeezed-Fock coefficients and truncation errors from the CV-DV-LCHS repository. After those results change, refresh the copy with `python lchs/extract_data.py /path/to/CV-DV-LCHS`.
+- `--sheets` writes a poster and a frame from each spoken cue, grouped by shot, to `build/films/<id>/`. Check small labels, units, the data origin and the subtitle area.
+- `--preview` writes a 960 × 540, 15 fps movie and poster under `build/films/preview/`.
+- The full render replaces the corresponding MP4 and JPEG in `../explainers/`. The film is 1920 × 1080 at 30 fps, H.264 with AAC audio. Only the silent hold after the last cue is adjusted to finish at a whole second. Copy the printed duration to the corresponding entry in `../data.mjs`. Run the website tests and build in the website environment described in [the root README](../README.md).
 
-Section 04 of the Bayesian scene repeats the consistent Bayesian inference on the ibm_perth tutorial data in the paper's code repository, which differs from the paper's ibmqx2 experiments. Rebuild `bayesian/data.json` with `python bayesian/extract_data.py /path/to/Bayesian-Error-Characterization-and-Mitigation`.
+To rebuild the series in one process, run `python render.py nwqlib lchs qflow downfolding gcim deeponet bayesian`. Pass `--sheets` to the same command for a visual review. Render each ID only once at a time because its jobs share a cache.
 
-The QFlow scene plots the water energy profile traced from Fig. 3 of arXiv:2606.04186, because the raw ExaChem output is not published, and reruns the paper's active-space sampling to check the Table 1 cycle sizes. Rebuild `qflow/data.json` with `python qflow/extract_data.py /path/to/arXiv-2606.04186-source`.
+## Edit a shot
 
-The NWQLib scene follows the quantum linear solver through the heat-plate example of the NWQLib notebooks, then plans the same solver on rings of up to 2¹⁰⁰ sites, as the resource-estimation notebook does. All of its numbers are recomputed with NWQLib. Rebuild `nwqlib/data.json` from a checkout of [NWQLib](https://github.com/pnnl/NWQLib), using that checkout's Python environment rather than the animation environment: `python /path/to/animations/nwqlib/extract_data.py /path/to/NWQLib`. It takes about ten seconds and records the NWQLib commit, the Qiskit and Aer versions, and the processor that timed the planning.
+A key in `SCRIPT` maps to spoken sentences. Use a string for identical speech and captions or a pair of strings for a caption and its pronunciation. Each sentence gets an individual recording. The render reuses takes when their spoken text, voice and speed match. To force a fresh take, remove its WAV from `build/films/<id>/`.
 
-## Add a video
+Each matching entry of `SHOTS` gives the headline, on-screen source and drawing function. The drawing function receives a `Frame` and a `Beat`. The clock follows the recorded sentence onsets. For example, `b(1, 2)` moves smoothly from 0 to 1 during the second sentence. Use `b.linear(1, 2)` for linear motion or `b.seconds` for elapsed shot time. Frames use 1600 × 900 design coordinates. Keep art between y = 200 and y = 735. Captions are part of each frame.
 
-1. Write `<id>/narration.py` with `SEGMENTS`, a list of `(key, sentences)` pairs. Each sentence has a caption `text` and, where symbols need spoken words, a `say` string. An optional `SPEED` overrides the speech speed of `tts.py` for that video.
-2. Write `<id>/scene.py` with a subclass of `Explainer`. Wrap each narrated part in `with self.voice("key") as v:` and call `v.until(i)` to start an animation with sentence `i`.
-3. Add the scene class and a poster still scene to `VIDEOS` in `render.py`, then add an `explainer` entry to the paper in `data.mjs`, or to the project when the video covers a project without a paper.
+`finish.py` checks the two streams, dimensions, frame rate, end times and the presence of speech under each caption before installing the movie. `python -m unittest test_films` exercises the data and drawing code without synthesizing audio. The checked-in datasets suffice for rendering.
